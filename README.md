@@ -12,7 +12,7 @@ Seven coordinated engineering skills and an always-on rule set packaged as a sta
 | `token-lean` | `skills/token-lean/scripts/{repo_map,run_filtered,context_profiler}.py` | Native multi-threaded Rust (`token_lean_core.rs`) CSR PageRank + BM25F mapping, slicing, Drain log filtering, and transcript profiling |
 | `human-writer-and-committer` | `skills/human-writer-and-committer/scripts/{calibrate_repo,forensic_audit,schedule_gen}.py` | Native Rust (`craft_core.rs`) calibration, polyglot craft/prose/git forensics (SARIF 2.1), zero-turn `<thought>` SOTA tournament, and Hawkes scheduling |
 | `anti-slop-ui` | `skills/anti-slop-ui/scripts/{ui_palette,ui_gate}.py` | OKLCH + APCA/WCAG token solver (`technical`, `editorial`, `warm`, `swiss`, `atmospheric`) and unified static + Chromium layout gate |
-| `nitter-social-intel` | `skills/nitter-social-intel/scripts/social_pulse.py` | Concurrent deduplicating harvester + `inspect` primary-artifact fetcher across `Honkware/knitter`, HN, GitHub repos/PRs/code, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv HTML, OpenAlex, and RSS |
+| `nitter-social-intel` | `skills/nitter-social-intel/scripts/{social_pulse,knitter}.py` | Concurrent deduplicating harvester + `inspect` primary-artifact fetcher across `Honkware/knitter` (bundled), HN, GitHub repos/PRs/code, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv HTML, OpenAlex, and RSS |
 | `delusional-prompter` | `skills/delusional-prompter/scripts/floor_bench.py` | Hardware roofline profiler, oracle-gated interleaved A/B benchmarker (bootstrap CI + permutation p-value), LOC/test erosion auditor, and JSONL ledger reporter |
 
 ## Installation
@@ -61,4 +61,4 @@ mkdir -p ~/.gemini && printf 'At the start of every coding, UI, research, or rep
 ## Runtime Prerequisites
 
 - **Required:** Python 3.11+ and `rustc` (`token_lean_core.rs` and `craft_core.rs` compile once offline with zero external crates and cache by SHA-256 in `/tmp`).
-- **Recommended:** `rg` (ripgrep), `git`, `playwright` with Chromium (for `ui_gate.py` rendered layout and APCA verification), `gh` CLI (for GitHub search in `social_pulse.py`), and `Honkware/knitter` (auto-cloned to `~/.cache/knitter-cli` on demand).
+- **Recommended:** `rg` (ripgrep), `git`, `playwright` with Chromium (for `ui_gate.py` rendered layout and APCA verification), and `gh` CLI (for GitHub search in `social_pulse.py`). `Honkware/knitter` is bundled in `skills/nitter-social-intel/scripts/knitter.py` (with automatic on-demand cache bootstrap to `~/.cache/knitter-cli` when `social_pulse.py` runs standalone).

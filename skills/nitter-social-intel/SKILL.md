@@ -1,12 +1,6 @@
 ---
 name: nitter-social-intel
-description: >-
-  Gather live social, visual, and frontier technical ground truth across X
-  (Honkware/knitter polite RSS and image pulling), Hacker News, GitHub (repos,
-  unmerged PRs, code), HuggingFace (models, spaces, discussions, daily papers,
-  README), Reddit (Arctic Shift fallback and comments), Lobsters, arXiv (Atom API
-  and HTML full text), OpenAlex forward citations, and RSS/Atom feeds with
-  cross-source deduplication and bounded token digests.
+description: Gather live social, visual, and frontier technical ground truth across X (Honkware/knitter polite RSS and image pulling), Hacker News, GitHub (repos, unmerged PRs, code), HuggingFace (models, spaces, discussions, daily papers, README), Reddit (Arctic Shift fallback and comments), Lobsters, arXiv (Atom API and HTML full text), OpenAlex forward citations, and RSS/Atom feeds with cross-source deduplication and bounded token digests.
 ---
 # Live Social, Visual, and Frontier Technical Intelligence
 
@@ -32,16 +26,10 @@ Gather current ground truth from builder feeds, visual artifacts, unmerged upstr
 
 ## Bootstrap and Upgrade (`Honkware/knitter` `4dfc776`)
 
-Check that installed `knitter` exposes `--images` and `--probe`, or clone/upgrade `~/.cache/knitter-cli` (Python 3.11+, zero external dependencies):
+`scripts/knitter.py` (`4dfc776`, MIT) is bundled directly beside `scripts/social_pulse.py` so X/Nitter queries work on fresh VMs with zero manual cloning. If `social_pulse.py` is run standalone without its sibling `knitter.py`, it auto-bootstraps `Honkware/knitter` into `~/.cache/knitter-cli` on first run (`KNITTER_NO_AUTO_INSTALL=1` disables this). Optional manual upgrade against upstream:
 
 ```bash
-if ! command -v knitter >/dev/null 2>&1 || ! knitter --help | grep -q -- '--images'; then
-  if [ -d ~/.cache/knitter-cli/.git ]; then
-    git -C ~/.cache/knitter-cli pull --ff-only
-  else
-    git clone https://github.com/Honkware/knitter ~/.cache/knitter-cli
-  fi
-fi
+git clone https://github.com/Honkware/knitter ~/.cache/knitter-cli || git -C ~/.cache/knitter-cli pull --ff-only
 ```
 
 ## Layer 1: Multi-Source Pulse (`scripts/social_pulse.py`)
@@ -96,15 +84,15 @@ python3 "<SKILL_DIR>/scripts/social_pulse.py" inspect rss "https://<feed-url>" -
 
 ```bash
 # Probe healthy status.d420.de mirrors for user vs search RSS endpoints
-python3 ~/.cache/knitter-cli/knitter.py --probe --json
+python3 -B "<SKILL_DIR>/scripts/knitter.py" --probe --json
 
 # Boolean X search with image downloads and incremental --new tracking
-python3 ~/.cache/knitter-cli/knitter.py --new --images /tmp/x_imgs --json -n 15 \
+python3 -B "<SKILL_DIR>/scripts/knitter.py" --new --images /tmp/x_imgs --json -n 15 \
   '(tok/s OR llamaperf) AND (NVFP4 OR Qwen OR 5090)'
 
 # Pull specific handles and query the local SQLite archive offline
-python3 ~/.cache/knitter-cli/knitter.py -u karpathy -u sama -n 15 --images /tmp/x_imgs
-python3 ~/.cache/knitter-cli/knitter.py --local -n 25 'Qwen AND tok/s'
+python3 -B "<SKILL_DIR>/scripts/knitter.py" -u karpathy -u sama -n 15 --images /tmp/x_imgs
+python3 -B "<SKILL_DIR>/scripts/knitter.py" --local -n 25 'Qwen AND tok/s'
 ```
 
 ## References

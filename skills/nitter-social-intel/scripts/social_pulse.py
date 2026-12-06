@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -414,20 +415,91 @@ def _parse_rss_or_atom(xml_text: str) -> list[dict]:
     return entries
 
 
+def _bootstrap_knitter() -> pathlib.Path | None:
+    opt_out = os.environ.get("KNITTER_NO_AUTO_INSTALL", "").strip().lower()
+    if opt_out in ("1", "true", "yes"):
+        return None
+    cache_dir = pathlib.Path.home() / ".cache" / "knitter-cli"
+    target = cache_dir / "knitter.py"
+    if target.is_file():
+        return target
+    try:
+        cache_dir.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+
+    tmp_clone = pathlib.Path(tempfile.mkdtemp(prefix="knitter-cli-", dir=str(cache_dir.parent)))
+    try:
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        proc = subprocess.run(
+            ["git", "clone", "--depth=1", "--quiet", "https://github.com/Honkware/knitter.git", str(tmp_clone)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=env,
+            check=False,
+        )
+        if proc.returncode == 0 and (tmp_clone / "knitter.py").is_file():
+            try:
+                tmp_clone.rename(cache_dir)
+            except OSError:
+                if target.is_file():
+                    return target
+            if target.is_file():
+                os.chmod(target, 0o755)
+                return target
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        if tmp_clone.exists():
+            shutil.rmtree(tmp_clone, ignore_errors=True)
+
+    raw_url = "https://raw.githubusercontent.com/Honkware/knitter/main/knitter.py"
+    tmp_path: str | None = None
+    try:
+        req = urllib.request.Request(raw_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=12.0) as resp:
+            payload = resp.read(512 * 1024)
+        if len(payload) > 1000 and b"knitter" in payload[:400]:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".knitter-", suffix=".py", dir=str(cache_dir))
+            try:
+                os.write(fd, payload)
+            finally:
+                os.close(fd)
+            os.chmod(tmp_path, 0o755)
+            os.replace(tmp_path, target)
+            tmp_path = None
+            return target
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return None
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    return None
+
+
 def find_knitter_cmd() -> list[str] | None:
     env_bin = os.environ.get("KNITTER_BIN", "").strip()
     if env_bin:
         p = pathlib.Path(env_bin).expanduser()
         if p.is_file():
-            return [sys.executable, str(p)] if p.suffix == ".py" else [str(p)]
+            return [sys.executable, "-B", str(p)] if p.suffix == ".py" else [str(p)]
     if exe := shutil.which("knitter"):
         return [exe]
+    bundled = pathlib.Path(__file__).resolve().parent / "knitter.py"
     for candidate in (
         pathlib.Path.home() / ".cache" / "knitter-cli" / "knitter.py",
         pathlib.Path.home() / "knitter" / "knitter.py",
+        bundled,
     ):
         if candidate.is_file():
-            return [sys.executable, str(candidate)]
+            return [sys.executable, "-B", str(candidate)]
+    if bootstrapped := _bootstrap_knitter():
+        return [sys.executable, "-B", str(bootstrapped)]
     return None
 
 
@@ -442,7 +514,14 @@ def fetch_knitter(
     t0 = time.monotonic()
     cmd_base = find_knitter_cmd()
     if cmd_base is None:
-        return SourceBatch("knitter", "X", "skipped", [], int((time.monotonic() - t0) * 1000), "knitter CLI not found")
+        return SourceBatch(
+            "knitter",
+            "X",
+            "skipped",
+            [],
+            int((time.monotonic() - t0) * 1000),
+            "knitter CLI not found and auto-install failed (set KNITTER_BIN or check network)",
+        )
 
     calls: list[list[str]] = []
     img_flags = ["--images", str(pull_images)] if pull_images else []
