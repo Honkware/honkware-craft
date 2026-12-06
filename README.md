@@ -12,7 +12,7 @@ Six coordinated engineering skills and an always-on rule set packaged as a stand
 | `token-lean` | `skills/token-lean/scripts/{repo_map,run_filtered,context_profiler}.py` | Native multi-threaded Rust (`token_lean_core.rs`) CSR PageRank + BM25F mapping, slicing, Drain log filtering, and transcript profiling |
 | `human-writer-and-committer` | `skills/human-writer-and-committer/scripts/{calibrate_repo,forensic_audit,schedule_gen}.py` | Native Rust (`craft_core.rs`) calibration, polyglot craft/prose/git forensics (SARIF 2.1), zero-turn `<thought>` SOTA tournament, and Hawkes scheduling |
 | `anti-slop-ui` | `skills/anti-slop-ui/scripts/{ui_palette,ui_gate}.py` | OKLCH + APCA/WCAG token solver (`technical`, `editorial`, `warm`, `swiss`, `atmospheric`) and unified static + Chromium layout gate |
-| `nitter-social-intel` | `skills/nitter-social-intel/scripts/social_pulse.py` | Concurrent deduplicating harvester integrating `Honkware/knitter` (`--probe`, `--images`, cooldown failover) with HN, GitHub, HuggingFace, Reddit, Lobsters, and arXiv |
+| `nitter-social-intel` | `skills/nitter-social-intel/scripts/social_pulse.py` | Concurrent deduplicating harvester + `inspect` primary-artifact fetcher across `Honkware/knitter`, HN, GitHub repos/PRs/code, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv HTML, OpenAlex, and RSS |
 
 ## Installation
 
@@ -27,9 +27,27 @@ agy plugin list --json
 
 In the Antigravity Desktop App, open **Customizations -> Plugins -> Install from URL** and paste `https://github.com/Honkware/honkware-craft`, or copy the folder directly into `~/.gemini/config/plugins/honkware-craft/` (global) or `.agents/plugins/honkware-craft/` (workspace).
 
-### Local Skill Deduplication
+### Local Skill Deduplication and Path A Sanity Check
 
-When installing this plugin on your workstation via `agy plugin install`, delete any older manual local copies of these six folders (`stack-selector`, `token-lean`, `human-writer-and-committer`, `anti-slop-ui`, `nitter-social-intel`, `workflow-defaults`) from `~/.gemini/skills/` or `~/.gemini/config/skills/`. Keeping duplicate manual local copies in CLI shared folders can shadow plugin updates.
+When installing this plugin via `agy plugin install`, delete any manual local copies of these six folders (`stack-selector`, `token-lean`, `human-writer-and-committer`, `anti-slop-ui`, `nitter-social-intel`, `workflow-defaults`) from `~/.gemini/skills/` or `~/.gemini/config/skills/` so local folders never shadow plugin updates.
+
+If you keep `rules/AGENTS.md` in `~/.gemini/config/plugins/personal-workflow/rules/AGENTS.md` and sync the six skills directly in `~/.gemini/config/skills/` (Path A, shared with Remote Agents without duplicate plugin copies), verify exact alignment with zero duplicates locally:
+
+```bash
+python3 - <<'PY'
+import hashlib, pathlib, subprocess, tempfile
+suite = {"stack-selector","token-lean","human-writer-and-committer","anti-slop-ui","nitter-social-intel","workflow-defaults"}
+cfg = pathlib.Path.home() / ".gemini/config"
+with tempfile.TemporaryDirectory() as td:
+    subprocess.run(["git","clone","--depth=1","https://github.com/Honkware/honkware-craft",td], check=True)
+    r = pathlib.Path(td)
+    dups = [str(p) for p in (cfg/"plugins").glob("*/skills/*") if p.is_dir()]
+    old = [s for s in ("frontier-research","gpu-inference-optimisation") if (cfg/"skills"/s).exists()]
+    diff = [s for s in sorted(suite) if {p.relative_to(r/"skills"/s): hashlib.sha256(p.read_bytes()).hexdigest() for p in (r/"skills"/s).rglob("*") if p.is_file()} != {p.relative_to(cfg/"skills"/s): hashlib.sha256(p.read_bytes()).hexdigest() for p in (cfg/"skills"/s).rglob("*") if p.is_file()}]
+    rule_ok = (r/"rules/AGENTS.md").read_bytes() == (cfg/"plugins/personal-workflow/rules/AGENTS.md").read_bytes()
+    print("PASS" if not (dups or old or diff) and rule_ok else f"FAIL dups={dups} old={old} diff={diff} rule_ok={rule_ok}")
+PY
+```
 
 ### Remote Agents (`antigravity.google.com`)
 

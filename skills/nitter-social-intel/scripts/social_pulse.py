@@ -24,19 +24,23 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 HTTP_TIMEOUT = 10.0
-USER_AGENT = "social-pulse/0.2 (+https://github.com/Honkware/knitter)"
+USER_AGENT = "social-pulse/0.3 (+https://github.com/Honkware/knitter)"
 
-ALL_SOURCES = ("knitter", "hn", "github", "hf", "reddit", "lobsters", "arxiv")
+DEFAULT_SOURCES = ("knitter", "hn", "github", "hf", "reddit", "lobsters", "arxiv")
+ALL_SOURCES = ("knitter", "hn", "github", "github_prs", "hf", "reddit", "lobsters", "arxiv", "openalex", "rss")
 BADGE_MAP = {
     "hn": "HN",
     "github": "GH",
+    "github_prs": "GH-PR",
     "hf": "HF",
     "arxiv": "arXiv",
+    "openalex": "OA",
     "lobsters": "Lobsters",
     "reddit": "Reddit",
+    "rss": "RSS",
     "knitter": "X",
 }
-BADGE_ORDER = ("HN", "GH", "HF", "arXiv", "Lobsters", "Reddit", "X")
+BADGE_ORDER = ("HN", "GH", "GH-PR", "HF", "arXiv", "OA", "Lobsters", "Reddit", "RSS", "X")
 
 TRACKING_PARAMS = {
     "ref",
@@ -103,7 +107,12 @@ _ARXIV_PATH_RE = re.compile(
     r"^/(?:abs|pdf|html|e-print)/([0-9]{4}\.[0-9]{4,5}|[a-z-]+/[0-9]{7})(?:v\d+)?(?:\.pdf)?$",
     re.IGNORECASE,
 )
+_DOI_ARXIV_PATH_RE = re.compile(
+    r"^/10\.48550/arxiv\.([0-9]{4}\.[0-9]{4,5}|[a-z-]+/[0-9]{7})(?:v\d+)?/?$",
+    re.IGNORECASE,
+)
 _HF_PAPER_PATH_RE = re.compile(r"^/papers/([0-9]{4}\.[0-9]{4,5})(?:v\d+)?/?$", re.IGNORECASE)
+_GH_ITEM_PATH_RE = re.compile(r"^/([^/]+)/([^/]+)/(pull|issues)/([0-9]+)(?:/.*)?$", re.IGNORECASE)
 _X_STATUS_RE = re.compile(r"^/([A-Za-z0-9_]+)/status/([0-9]+)")
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _BOOL_TOKEN_RE = re.compile(r'"[^"]+"|[^\s()]+')
@@ -173,6 +182,11 @@ def canonicalize_url(raw_url: str) -> tuple[str, str]:
             aid = m.group(1).lower()
             canon = f"https://arxiv.org/abs/{aid}"
             return canon, f"arxiv:{aid}"
+    if host in ("doi.org", "dx.doi.org"):
+        if m := _DOI_ARXIV_PATH_RE.match(path):
+            aid = m.group(1).lower()
+            canon = f"https://arxiv.org/abs/{aid}"
+            return canon, f"arxiv:{aid}"
     if host == "huggingface.co":
         if m := _HF_PAPER_PATH_RE.match(path):
             aid = m.group(1).lower()
@@ -180,6 +194,14 @@ def canonicalize_url(raw_url: str) -> tuple[str, str]:
             return canon, f"arxiv:{aid}"
 
     if host == "github.com":
+        if m := _GH_ITEM_PATH_RE.match(path):
+            owner = m.group(1).lower()
+            if owner not in GH_RESERVED_ROOTS:
+                repo = m.group(2).removesuffix(".git").lower()
+                kind = m.group(3).lower()
+                num = m.group(4)
+                canon = f"https://github.com/{owner}/{repo}/{kind}/{num}"
+                return canon, f"gh:{owner}/{repo}#{num}"
         segs = [s for s in path.split("/") if s]
         if len(segs) >= 2 and segs[0].lower() not in GH_RESERVED_ROOTS:
             owner = segs[0].lower()
@@ -274,6 +296,122 @@ def http_get(url: str, timeout: float = HTTP_TIMEOUT, accept: str = "application
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
+
+
+def http_get_text(url: str, timeout: float = HTTP_TIMEOUT, accept: str = "application/json") -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+        charset = resp.headers.get_content_charset() or "utf-8"
+        return raw.decode(charset, errors="replace")
+
+
+def _strip_html(text: str) -> str:
+    cleaned = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"<br\s*/?>|</p>|</tr>|</li>|</h[1-6]>", "\n", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html.unescape(cleaned)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in cleaned.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def _openalex_params(base: dict[str, str]) -> dict[str, str]:
+    params = dict(base)
+    if api_key := os.environ.get("OPENALEX_API_KEY", "").strip():
+        params["api_key"] = api_key
+    if mailto := os.environ.get("OPENALEX_MAILTO", "").strip():
+        params["mailto"] = mailto
+    return params
+
+
+def _extract_repo_name(row: dict) -> str:
+    repo = row.get("repository")
+    if isinstance(repo, dict):
+        return str(repo.get("nameWithOwner") or repo.get("full_name") or "").strip()
+    if isinstance(repo, str) and repo.strip():
+        return repo.strip()
+    repo_url = str(row.get("repository_url") or row.get("html_url") or row.get("url") or "")
+    if m := re.search(r"(?:github\.com|api\.github\.com/repos)/([^/]+/[^/]+)", repo_url):
+        return m.group(1)
+    return ""
+
+
+def _extract_author_login(row: dict) -> str:
+    auth = row.get("author") or row.get("user")
+    if isinstance(auth, dict):
+        return str(auth.get("login") or "").strip()
+    return str(auth or "").strip()
+
+
+def _is_bot_author(row: dict, login: str) -> bool:
+    low = login.lower()
+    if low in ("dependabot", "dependabot[bot]", "renovate", "renovate[bot]", "github-actions[bot]"):
+        return True
+    auth = row.get("author") or row.get("user")
+    if isinstance(auth, dict):
+        if auth.get("is_bot") is True and ("dependabot" in low or "renovate" in low):
+            return True
+    return False
+
+
+def _parse_rss_or_atom(xml_text: str) -> list[dict]:
+    root = ET.fromstring(xml_text)
+    entries: list[dict] = []
+    for item in root.findall(".//item"):
+        title = _WS_RE.sub(" ", item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        pub_raw = (item.findtext("pubDate") or item.findtext("{http://purl.org/dc/elements/1.1/}date") or "").strip()
+        desc = _WS_RE.sub(" ", _strip_html(item.findtext("description") or "")).strip()
+        author = (item.findtext("author") or item.findtext("{http://purl.org/dc/elements/1.1/}creator") or "").strip()
+        entries.append(
+            {
+                "title": title,
+                "url": link,
+                "published": pub_raw,
+                "published_ts": parse_timestamp(pub_raw),
+                "author": author,
+                "snippet": desc[:240],
+            }
+        )
+    if entries:
+        return entries
+
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    atom_entries = root.findall("a:entry", ns) or root.findall("entry")
+    for entry in atom_entries:
+        if entry.tag.startswith("{"):
+            title = _WS_RE.sub(" ", entry.findtext("a:title", "", ns) or "").strip()
+            link_els = entry.findall("a:link", ns)
+            pub_raw = (entry.findtext("a:updated", "", ns) or entry.findtext("a:published", "", ns) or "").strip()
+            summary = entry.findtext("a:summary", "", ns) or entry.findtext("a:content", "", ns) or ""
+            author = (entry.findtext("a:author/a:name", "", ns) or "").strip()
+        else:
+            title = _WS_RE.sub(" ", entry.findtext("title") or "").strip()
+            link_els = entry.findall("link")
+            pub_raw = (entry.findtext("updated") or entry.findtext("published") or "").strip()
+            summary = entry.findtext("summary") or entry.findtext("content") or ""
+            author = (entry.findtext("author/name") or "").strip()
+        link = ""
+        for le in link_els:
+            if le.attrib.get("rel", "alternate") == "alternate" and le.attrib.get("href"):
+                link = le.attrib["href"].strip()
+                break
+        if not link and link_els:
+            link = (link_els[0].attrib.get("href") or "").strip()
+        desc = _WS_RE.sub(" ", _strip_html(summary)).strip()
+        ts = parse_timestamp(pub_raw)
+        pub_disp = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d") if ts is not None else pub_raw[:10]
+        entries.append(
+            {
+                "title": title,
+                "url": link,
+                "published": pub_disp,
+                "published_ts": ts,
+                "author": author,
+                "snippet": desc[:240],
+            }
+        )
+    return entries
 
 
 def find_knitter_cmd() -> list[str] | None:
@@ -810,10 +948,296 @@ def fetch_reddit(
                 )
             )
 
+    if not items and errs and subreddits:
+        after_date = datetime.fromtimestamp(cutoff, tz=timezone.utc).strftime("%Y-%m-%d")
+        fallback_ok = False
+        fallback_errs: list[str] = []
+        for sub in subreddits[:4]:
+            clean_sub = sub.lstrip("r/").strip()
+            if not clean_sub:
+                continue
+            qs = urllib.parse.urlencode(
+                {
+                    "title": api_query,
+                    "subreddit": clean_sub,
+                    "after": after_date,
+                    "limit": str(per_sub),
+                    "sort": "desc",
+                }
+            )
+            try:
+                payload = json.loads(http_get(f"https://arctic-shift.photon-reddit.com/api/posts/search?{qs}"))
+            except urllib.error.HTTPError as exc:
+                fallback_errs.append(f"ArcticShift HTTP {exc.code}")
+                continue
+            except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+                fallback_errs.append(f"ArcticShift: {exc}")
+                continue
+
+            if isinstance(payload, dict) and payload.get("error") and not payload.get("data"):
+                fallback_errs.append(f"ArcticShift: {payload['error']}")
+                continue
+            fallback_ok = True
+            for post in (payload.get("data") or []) if isinstance(payload, dict) else []:
+                if not isinstance(post, dict):
+                    continue
+                ts = parse_timestamp(post.get("created_utc"))
+                if ts is not None and ts < cutoff:
+                    continue
+                title = _WS_RE.sub(" ", str(post.get("title") or "")).strip()
+                permalink = str(post.get("permalink") or "").strip()
+                disc_url = f"https://www.reddit.com{permalink}" if permalink else str(post.get("url") or "")
+                target_url = str(post.get("url_overridden_by_dest") or post.get("url") or disc_url).strip()
+                if not title or not disc_url:
+                    continue
+                score_val = float(post.get("score") or 0)
+                cmts = float(post.get("num_comments") or 0)
+                sub_name = str(post.get("subreddit") or clean_sub)
+                selftext = _WS_RE.sub(" ", str(post.get("selftext") or "")).strip()
+                items.append(
+                    EvidenceItem(
+                        source="reddit",
+                        title=title,
+                        url=target_url,
+                        discussion_url=disc_url,
+                        author=str(post.get("author") or ""),
+                        published_ts=ts,
+                        engagement=max(1.0, score_val + 2.0 * cmts),
+                        snippet=selftext[:240] or (f"r/{sub_name}" if sub_name else ""),
+                        tags=(sub_name,) if sub_name else (),
+                    )
+                )
+
+        elapsed = int((time.monotonic() - t0) * 1000)
+        if items:
+            return SourceBatch("reddit", "Reddit", "ok", items, elapsed)
+        if fallback_ok:
+            return SourceBatch("reddit", "Reddit", "ok", [], elapsed)
+        if fallback_errs:
+            return SourceBatch("reddit", "Reddit", "skipped", [], elapsed, fallback_errs[0])
+
     elapsed = int((time.monotonic() - t0) * 1000)
     if not items and errs:
+        if not subreddits and any(e.startswith("HTTP 403") for e in errs):
+            return SourceBatch("reddit", "Reddit", "skipped", [], elapsed, "HTTP 403 (pass --subreddits for Arctic Shift)")
         return SourceBatch("reddit", "Reddit", "skipped", [], elapsed, errs[0])
     return SourceBatch("reddit", "Reddit", "ok", items, elapsed)
+
+
+def fetch_github_prs(
+    api_query: str,
+    repos: list[str],
+    limit: int,
+    days: int,
+    now_ts: float,
+) -> SourceBatch:
+    t0 = time.monotonic()
+    cutoff_date = datetime.fromtimestamp(now_ts - days * 86400.0, tz=timezone.utc).strftime("%Y-%m-%d")
+    per_page = min(max(limit, 10), 30)
+    rows: list[dict] = []
+    err_detail: str | None = None
+    gh_ok = False
+
+    if gh := shutil.which("gh"):
+        cmd = [
+            gh,
+            "search",
+            "prs",
+            "--updated",
+            f">={cutoff_date}",
+            "--sort",
+            "comments",
+            "--limit",
+            str(per_page),
+            "--json",
+            "repository,number,title,state,url,updatedAt,commentsCount,author,body",
+        ]
+        for repo in repos[:6]:
+            cmd.extend(["--repo", repo])
+        if api_query:
+            cmd.extend(["--", api_query])
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+            if proc.returncode == 0 and proc.stdout.strip():
+                rows = json.loads(proc.stdout)
+                gh_ok = True
+            else:
+                err_detail = (proc.stderr or f"gh exit {proc.returncode}").strip().splitlines()[-1]
+        except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
+            err_detail = str(exc)
+
+    if not gh_ok:
+        q_parts = [api_query] if api_query else []
+        q_parts.extend(["type:pr", f"updated:>={cutoff_date}"])
+        q_parts.extend(f"repo:{repo}" for repo in repos[:6])
+        gh_q = " ".join(q_parts)
+        qs = urllib.parse.urlencode({"q": gh_q, "sort": "comments", "order": "desc", "per_page": str(per_page)})
+        api_url = f"https://api.github.com/search/issues?{qs}"
+        try:
+            data = json.loads(http_get(api_url, accept="application/vnd.github+json"))
+            rows = data.get("items") or []
+            err_detail = None
+        except urllib.error.HTTPError as exc:
+            err_detail = f"HTTP {exc.code}"
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            err_detail = str(exc)
+
+    elapsed = int((time.monotonic() - t0) * 1000)
+    if not rows and err_detail and not gh_ok:
+        return SourceBatch("github_prs", "GH-PR", "skipped", [], elapsed, err_detail)
+
+    items: list[EvidenceItem] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        author = _extract_author_login(row)
+        if _is_bot_author(row, author):
+            continue
+        title = _WS_RE.sub(" ", str(row.get("title") or "")).strip()
+        url = str(row.get("url") or row.get("html_url") or "").strip()
+        if not title or not url:
+            continue
+        repo_name = _extract_repo_name(row)
+        num = row.get("number")
+        state = str(row.get("state") or "").lower()
+        prefix = f"{repo_name}#{num} [{state}] " if repo_name and num else ""
+        comments = float(row.get("commentsCount") if row.get("commentsCount") is not None else (row.get("comments") or 0))
+        body = _WS_RE.sub(" ", str(row.get("body") or "")).strip()
+        items.append(
+            EvidenceItem(
+                source="github_prs",
+                title=f"{prefix}{title}",
+                url=url,
+                discussion_url=url,
+                author=author,
+                published_ts=parse_timestamp(row.get("updatedAt") or row.get("updated_at")),
+                engagement=max(1.0, comments + 1.0),
+                snippet=body[:240],
+                tags=(state,) if state else (),
+            )
+        )
+    return SourceBatch("github_prs", "GH-PR", "ok", items, elapsed)
+
+
+def fetch_openalex(api_query: str, limit: int, days: int, now_ts: float) -> SourceBatch:
+    t0 = time.monotonic()
+    cutoff_date = datetime.fromtimestamp(now_ts - days * 86400.0, tz=timezone.utc).strftime("%Y-%m-%d")
+    per_page = min(max(limit, 10), 25)
+    params = _openalex_params(
+        {
+            "search": api_query,
+            "filter": f"from_publication_date:{cutoff_date}",
+            "sort": "cited_by_count:desc",
+            "per-page": str(per_page),
+            "select": "id,title,publication_date,cited_by_count,doi,primary_location,authorships",
+        }
+    )
+    url = f"https://api.openalex.org/works?{urllib.parse.urlencode(params)}"
+    try:
+        payload = json.loads(http_get(url))
+    except urllib.error.HTTPError as exc:
+        elapsed = int((time.monotonic() - t0) * 1000)
+        msg = "HTTP 429 (set OPENALEX_API_KEY)" if exc.code == 429 else f"HTTP {exc.code}"
+        return SourceBatch("openalex", "OA", "skipped", [], elapsed, msg)
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        return SourceBatch("openalex", "OA", "skipped", [], int((time.monotonic() - t0) * 1000), str(exc))
+
+    items: list[EvidenceItem] = []
+    for work in (payload.get("results") or []) if isinstance(payload, dict) else []:
+        if not isinstance(work, dict):
+            continue
+        title = _WS_RE.sub(" ", str(work.get("title") or "")).strip()
+        if not title:
+            continue
+        loc = work.get("primary_location") or {}
+        raw_url = str(loc.get("landing_page_url") or work.get("doi") or work.get("id") or "").strip()
+        canon_url, _ = canonicalize_url(raw_url)
+        oa_url = str(work.get("id") or canon_url).strip()
+        cited = float(work.get("cited_by_count") or 0)
+        authors = [
+            str((a.get("author") or {}).get("display_name") or "").strip()
+            for a in (work.get("authorships") or [])[:3]
+            if isinstance(a, dict)
+        ]
+        authors_str = ", ".join(a for a in authors if a)
+        pub_date = str(work.get("publication_date") or "").strip()
+        snippet = f"citations={int(cited)}" + (f" | {authors_str}" if authors_str else "")
+        items.append(
+            EvidenceItem(
+                source="openalex",
+                title=title,
+                url=canon_url or oa_url,
+                discussion_url=oa_url,
+                author=authors_str,
+                published_ts=parse_timestamp(pub_date),
+                engagement=max(1.0, cited + 1.0),
+                snippet=snippet[:240],
+            )
+        )
+    return SourceBatch("openalex", "OA", "ok", items, int((time.monotonic() - t0) * 1000))
+
+
+def fetch_rss_feeds(
+    rss_urls: list[str],
+    pos_tokens: list[str],
+    limit: int,
+    days: int,
+    now_ts: float,
+) -> SourceBatch:
+    t0 = time.monotonic()
+    if not rss_urls:
+        return SourceBatch("rss", "RSS", "skipped", [], 0, "requires --rss <url>")
+    cutoff = now_ts - days * 86400.0
+    token_set = set(pos_tokens)
+    items: list[EvidenceItem] = []
+    errs: list[str] = []
+
+    for feed_url in rss_urls[:6]:
+        try:
+            xml_text = http_get_text(
+                feed_url,
+                accept="application/rss+xml, application/atom+xml, application/xml, text/xml",
+            )
+            entries = _parse_rss_or_atom(xml_text)
+        except urllib.error.HTTPError as exc:
+            errs.append(f"HTTP {exc.code}")
+            continue
+        except (urllib.error.URLError, TimeoutError, OSError, ET.ParseError, UnicodeDecodeError) as exc:
+            errs.append(str(exc))
+            continue
+
+        for entry in entries:
+            ts = entry.get("published_ts")
+            if ts is not None and ts < cutoff:
+                continue
+            title = str(entry.get("title") or "").strip()
+            link = str(entry.get("url") or "").strip()
+            snippet = str(entry.get("snippet") or "").strip()
+            if not title or not link:
+                continue
+            if token_set:
+                hay = set(_TOKEN_RE.findall(f"{title} {snippet} {link}".lower()))
+                if not (token_set & hay):
+                    continue
+            items.append(
+                EvidenceItem(
+                    source="rss",
+                    title=title,
+                    url=link,
+                    discussion_url=link,
+                    author=str(entry.get("author") or ""),
+                    published_ts=ts,
+                    engagement=1.0,
+                    snippet=snippet[:240],
+                )
+            )
+            if len(items) >= limit * 2:
+                break
+
+    elapsed = int((time.monotonic() - t0) * 1000)
+    if not items and errs:
+        return SourceBatch("rss", "RSS", "skipped", [], elapsed, errs[0])
+    return SourceBatch("rss", "RSS", "ok", items, elapsed)
 
 
 def cluster_and_rank(
@@ -1009,17 +1433,25 @@ def run_pulse(
     days: int,
     limit: int,
     now_ts: float | None = None,
+    repos: list[str] | None = None,
+    rss_urls: list[str] | None = None,
 ) -> dict:
     ts_now = now_ts if now_ts is not None else time.time()
     pos_tokens, _, api_query, _ = parse_query_terms(query)
     per_source_limit = min(max(limit, 10), 25)
+    repo_list = repos or []
+    feed_list = rss_urls or []
     batches: list[SourceBatch] = []
 
     def dispatch(src: str) -> SourceBatch:
         if src == "knitter":
             return fetch_knitter(query, handles, per_source_limit, days, pull_images, ts_now)
+        if src == "rss":
+            return fetch_rss_feeds(feed_list, pos_tokens, per_source_limit, days, ts_now)
+        if src == "github_prs" and (api_query or repo_list):
+            return fetch_github_prs(api_query, repo_list, per_source_limit, days, ts_now)
         if not api_query:
-            return SourceBatch(src, BADGE_MAP[src], "skipped", [], 0, "requires --query")
+            return SourceBatch(src, BADGE_MAP.get(src, src), "skipped", [], 0, "requires --query")
         if src == "hn":
             return fetch_hn(api_query, per_source_limit, days, ts_now)
         if src == "github":
@@ -1032,9 +1464,11 @@ def run_pulse(
             return fetch_arxiv(pos_tokens, per_source_limit, days, ts_now)
         if src == "reddit":
             return fetch_reddit(api_query, subreddits, per_source_limit, days, ts_now)
+        if src == "openalex":
+            return fetch_openalex(api_query, per_source_limit, days, ts_now)
         return SourceBatch(src, src, "skipped", [], 0, "unknown source")
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(sources), 7)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(max(1, len(sources)), 9)) as pool:
         future_map = {pool.submit(dispatch, src): src for src in sources}
         by_src: dict[str, SourceBatch] = {}
         for fut in concurrent.futures.as_completed(future_map):
@@ -1078,7 +1512,468 @@ def _split_csv_flags(values: list[str]) -> list[str]:
     return out
 
 
+def _emit_inspect(data: object, as_json: bool, formatter) -> int:
+    if as_json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        formatter(data)
+    return 0
+
+
+def _inspect_cites(args: argparse.Namespace) -> int:
+    params: dict[str, str] = {
+        "per-page": str(args.limit),
+        "select": "id,title,publication_date,cited_by_count,doi,primary_location",
+    }
+    if args.cited_by:
+        target = args.cited_by.strip()
+        if not target.startswith(("https://openalex.org/", "W")):
+            lookup = _openalex_params({"search": target, "per-page": "1", "select": "id,title"})
+            res = json.loads(http_get(f"https://api.openalex.org/works?{urllib.parse.urlencode(lookup)}", timeout=20.0))
+            results = res.get("results") or []
+            if not results:
+                raise RuntimeError(f"No OpenAlex work matched {target!r}")
+            target = str(results[0]["id"])
+        work_id = target.rsplit("/", 1)[-1]
+        params["filter"] = f"cites:{work_id}"
+        params["sort"] = "publication_date:desc"
+    elif args.query:
+        params["search"] = args.query
+        params["sort"] = args.sort
+    else:
+        raise ValueError("inspect cites requires a query or --cited-by <work_id_or_doi_or_title>")
+
+    url = f"https://api.openalex.org/works?{urllib.parse.urlencode(_openalex_params(params))}"
+    data = json.loads(http_get(url, timeout=20.0))
+    items = []
+    for w in data.get("results") or []:
+        loc = w.get("primary_location") or {}
+        raw_url = str(loc.get("landing_page_url") or w.get("doi") or w.get("id") or "")
+        canon_url, _ = canonicalize_url(raw_url)
+        items.append(
+            {
+                "id": w.get("id", ""),
+                "date": w.get("publication_date", ""),
+                "cited_by": w.get("cited_by_count", 0),
+                "title": _WS_RE.sub(" ", str(w.get("title") or "")).strip(),
+                "url": canon_url or raw_url,
+            }
+        )
+
+    def _fmt(rows: list[dict]) -> None:
+        if not rows:
+            print("No OpenAlex works matched.")
+            return
+        for r in rows:
+            print(f"[{r['date']} | cites={r['cited_by']}] {r['title']}")
+            print(f"  {r['url']} ({r['id']})")
+
+    return _emit_inspect(items, args.json, _fmt)
+
+
+def _inspect_arxiv(args: argparse.Namespace) -> int:
+    aid = args.arxiv_id.strip()
+    if aid.startswith(("http://", "https://")):
+        parts = urllib.parse.urlsplit(aid)
+        if m := _ARXIV_PATH_RE.match(parts.path):
+            aid = m.group(1)
+    url = f"https://arxiv.org/html/{urllib.parse.quote(aid)}"
+    raw = http_get_text(url, timeout=20.0, accept="text/html")
+    lines = _strip_html(raw).splitlines()
+    if args.grep:
+        pat = re.compile(args.grep, re.IGNORECASE)
+        matched: list[str] = []
+        for idx, ln in enumerate(lines):
+            if pat.search(ln):
+                lo = max(0, idx - 1)
+                hi = min(len(lines), idx + 3)
+                matched.append("\n".join(lines[lo:hi]))
+                if len(matched) >= args.limit:
+                    break
+        out_text = "\n---\n".join(matched)
+    else:
+        out_text = "\n".join(lines[: args.max_lines])
+
+    if args.json:
+        print(json.dumps({"id": aid, "url": url, "line_count": len(lines), "text": out_text}, indent=2))
+    else:
+        print(out_text)
+    return 0
+
+
+def _inspect_hf(args: argparse.Namespace) -> int:
+    if args.daily_papers:
+        data = json.loads(http_get("https://huggingface.co/api/daily_papers", timeout=20.0))
+        items = []
+        for entry in (data or [])[: args.limit]:
+            paper = entry.get("paper") or {}
+            pid = str(paper.get("id") or "").strip()
+            items.append(
+                {
+                    "id": pid,
+                    "title": _WS_RE.sub(" ", str(paper.get("title") or entry.get("title") or "")).strip(),
+                    "upvotes": paper.get("upvotes", 0),
+                    "publishedAt": entry.get("publishedAt", ""),
+                    "url": f"https://huggingface.co/papers/{pid}",
+                    "arxiv_url": f"https://arxiv.org/abs/{pid}" if pid else "",
+                    "summary": _WS_RE.sub(" ", str(paper.get("summary") or "")).strip()[:240],
+                }
+            )
+
+        def _fmt_papers(rows: list[dict]) -> None:
+            for r in rows:
+                print(f"[{r['id']} | {r['upvotes']} upvotes] {r['title']}")
+                print(f"  {r['url']}")
+                if r["summary"]:
+                    print(f"  {r['summary']}")
+
+        return _emit_inspect(items, args.json, _fmt_papers)
+
+    if not args.repo:
+        raise ValueError("inspect hf requires <owner/repo> or --daily-papers")
+    repo = args.repo.strip("/")
+    if args.discussions:
+        data = json.loads(http_get(f"https://huggingface.co/api/models/{repo}/discussions", timeout=20.0))
+        discs = (data.get("discussions") or [])[: args.limit]
+        items = [
+            {
+                "num": d.get("num"),
+                "title": d.get("title", ""),
+                "status": d.get("status", ""),
+                "author": (d.get("author") or {}).get("name", ""),
+                "createdAt": d.get("createdAt", ""),
+                "url": f"https://huggingface.co/{repo}/discussions/{d.get('num')}",
+            }
+            for d in discs
+        ]
+
+        def _fmt_disc(rows: list[dict]) -> None:
+            for r in rows:
+                print(f"[#{r['num']} {r['status']}] {r['title']} (by {r['author']}, {r['createdAt']})")
+                print(f"  {r['url']}")
+
+        return _emit_inspect(items, args.json, _fmt_disc)
+
+    text = http_get_text(f"https://huggingface.co/{repo}/raw/main/README.md", timeout=20.0, accept="text/plain")
+    lines = text.splitlines()
+    sliced = lines[: args.max_lines]
+    if args.json:
+        print(json.dumps({"repo": repo, "total_lines": len(lines), "text": "\n".join(sliced)}, indent=2))
+    else:
+        print("\n".join(sliced))
+        if len(lines) > args.max_lines:
+            print(f"\n... truncated ({len(lines) - args.max_lines} more lines)")
+    return 0
+
+
+def _inspect_reddit(args: argparse.Namespace) -> int:
+    pid = args.post_id.strip()
+    if "reddit.com" in pid:
+        if m := re.search(r"/comments/([a-z0-9]+)", pid, re.IGNORECASE):
+            pid = m.group(1)
+    pid = pid.removeprefix("t3_")
+    qs = urllib.parse.urlencode(
+        {
+            "link_id": f"t3_{pid}",
+            "limit": str(min(max(args.limit, 1), 100)),
+            "sort": "desc",
+        }
+    )
+    data = json.loads(http_get(f"https://arctic-shift.photon-reddit.com/api/comments/search?{qs}", timeout=20.0))
+    if isinstance(data, dict) and data.get("error") and not data.get("data"):
+        raise RuntimeError(f"Arctic Shift error: {data['error']}")
+    rows = data.get("data") or []
+    rows.sort(key=lambda c: int(c.get("score") or 0), reverse=True)
+    out = {
+        "post_id": pid,
+        "comments": [
+            {
+                "author": c.get("author", ""),
+                "score": c.get("score", 0),
+                "body": (c.get("body") or "").strip()[:900],
+            }
+            for c in rows
+            if (c.get("body") or "").strip() not in ("", "[deleted]", "[removed]")
+        ][: args.limit],
+    }
+
+    def _fmt(d: dict) -> None:
+        print(f"Comments for post {d['post_id']} (top by score):")
+        if not d["comments"]:
+            print("  (no comments returned)")
+            return
+        for c in d["comments"]:
+            print(f"\n--- u/{c['author']} (score={c['score']}) ---")
+            print(c["body"])
+
+    return _emit_inspect(out, args.json, _fmt)
+
+
+def _inspect_gh_prs(args: argparse.Namespace) -> int:
+    repos = _split_csv_flags(args.repo)
+    gh = shutil.which("gh")
+
+    if args.pr:
+        pr_spec = args.pr.strip()
+        if m := re.search(r"github\.com/([^/]+/[^/]+)/pull/([0-9]+)", pr_spec):
+            repo_slug, pr_num = m.group(1), m.group(2)
+        elif "#" in pr_spec and "/" in pr_spec.split("#", 1)[0]:
+            repo_slug, pr_num = pr_spec.split("#", 1)
+        else:
+            raise ValueError("--pr expects <owner/repo#number> or a GitHub pull URL")
+
+        row: dict | None = None
+        if gh:
+            proc = subprocess.run(
+                [gh, "api", f"repos/{repo_slug}/pulls/{pr_num}"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                row = json.loads(proc.stdout)
+        if row is None:
+            row = json.loads(
+                http_get(
+                    f"https://api.github.com/repos/{repo_slug}/pulls/{pr_num}",
+                    timeout=15.0,
+                    accept="application/vnd.github+json",
+                )
+            )
+        out = {
+            "repo": repo_slug,
+            "number": row.get("number", pr_num),
+            "title": row.get("title", ""),
+            "state": row.get("state", ""),
+            "merged": bool(row.get("merged")),
+            "author": _extract_author_login(row),
+            "comments": row.get("comments", 0),
+            "updatedAt": row.get("updated_at", ""),
+            "head": ((row.get("head") or {}).get("label") or ""),
+            "base": ((row.get("base") or {}).get("label") or ""),
+            "url": row.get("html_url") or f"https://github.com/{repo_slug}/pull/{pr_num}",
+            "body": (row.get("body") or "").strip()[:1600],
+        }
+
+        def _fmt_one(d: dict) -> None:
+            status = "merged" if d["merged"] else d["state"]
+            print(f"[{d['repo']}#{d['number']} {status}] {d['title']} (@{d['author']}, {d['comments']} cmts)")
+            print(f"  {d['url']} ({d['head']} -> {d['base']})")
+            if d["body"]:
+                print("\n" + d["body"])
+
+        return _emit_inspect(out, args.json, _fmt_one)
+
+    if args.code:
+        if not args.query.strip():
+            raise ValueError("inspect gh-prs --code requires a query")
+        if not gh:
+            raise RuntimeError("GitHub code search requires authenticated gh CLI")
+        cmd = [gh, "search", "code", "--limit", str(args.limit), "--json", "path,repository,sha,url"]
+        for r in repos[:6]:
+            cmd.extend(["--repo", r])
+        cmd.extend(["--", args.query.strip()])
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or proc.stdout or f"gh exit {proc.returncode}").strip())
+        raw_rows = json.loads(proc.stdout or "[]")
+        items = [
+            {
+                "repo": _extract_repo_name(row),
+                "path": row.get("path", ""),
+                "sha": str(row.get("sha") or "")[:8],
+                "url": row.get("url", ""),
+            }
+            for row in raw_rows
+        ]
+
+        def _fmt_code(rows: list[dict]) -> None:
+            for r in rows:
+                print(f"[{r['repo']} @ {r['sha']}] {r['path']}")
+                print(f"  {r['url']}")
+
+        return _emit_inspect(items, args.json, _fmt_code)
+
+    q_clean = args.query.strip()
+    if not q_clean and not repos:
+        raise ValueError("inspect gh-prs requires a query, --repo, or --pr")
+
+    raw_prs: list[dict] = []
+    gh_ok = False
+    err_detail = ""
+    if gh:
+        cmd = [
+            gh,
+            "search",
+            "prs",
+            "--sort",
+            "comments",
+            "--limit",
+            str(args.limit),
+            "--json",
+            "repository,number,title,state,url,updatedAt,commentsCount,author,body",
+        ]
+        for r in repos[:6]:
+            cmd.extend(["--repo", r])
+        if q_clean:
+            cmd.extend(["--", q_clean])
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+        if proc.returncode == 0 and proc.stdout.strip():
+            raw_prs = json.loads(proc.stdout)
+            gh_ok = True
+        else:
+            err_detail = (proc.stderr or f"gh exit {proc.returncode}").strip().splitlines()[-1]
+
+    if not gh_ok:
+        q_parts = [q_clean] if q_clean else []
+        q_parts.append("type:pr")
+        q_parts.extend(f"repo:{r}" for r in repos[:6])
+        qs = urllib.parse.urlencode({"q": " ".join(q_parts), "sort": "comments", "order": "desc", "per_page": str(args.limit)})
+        try:
+            payload = json.loads(http_get(f"https://api.github.com/search/issues?{qs}", timeout=15.0, accept="application/vnd.github+json"))
+            raw_prs = payload.get("items") or []
+        except urllib.error.HTTPError:
+            if err_detail:
+                raise RuntimeError(err_detail)
+            raise
+
+    items = []
+    for row in raw_prs:
+        author = _extract_author_login(row)
+        if _is_bot_author(row, author):
+            continue
+        items.append(
+            {
+                "repo": _extract_repo_name(row),
+                "number": row.get("number"),
+                "state": str(row.get("state") or "").lower(),
+                "title": _WS_RE.sub(" ", str(row.get("title") or "")).strip(),
+                "author": author,
+                "commentsCount": row.get("commentsCount") if row.get("commentsCount") is not None else row.get("comments", 0),
+                "updatedAt": row.get("updatedAt") or row.get("updated_at") or "",
+                "url": row.get("url") or row.get("html_url") or "",
+                "body": _WS_RE.sub(" ", str(row.get("body") or "")).strip()[:300],
+            }
+        )
+
+    def _fmt_prs(rows: list[dict]) -> None:
+        if not rows:
+            print("No pull requests matched.")
+            return
+        for r in rows:
+            print(f"[{r['repo']}#{r['number']} {r['state']} | {r['commentsCount']} cmts] {r['title']} (@{r['author']})")
+            print(f"  {r['url']}")
+            if r["body"]:
+                print(f"  {r['body'][:180]}")
+
+    return _emit_inspect(items, args.json, _fmt_prs)
+
+
+def _inspect_rss(args: argparse.Namespace) -> int:
+    xml_text = http_get_text(
+        args.url,
+        timeout=20.0,
+        accept="application/rss+xml, application/atom+xml, application/xml, text/xml",
+    )
+    entries = _parse_rss_or_atom(xml_text)
+    q = (args.query or "").lower()
+    items = [
+        {
+            "published": e["published"],
+            "title": e["title"],
+            "url": e["url"],
+            "snippet": e["snippet"],
+        }
+        for e in entries
+        if not q or q in f"{e['title']} {e['snippet']}".lower()
+    ][: args.limit]
+
+    def _fmt(rows: list[dict]) -> None:
+        if not rows:
+            print("No RSS/Atom entries matched.")
+            return
+        for r in rows:
+            print(f"[{r['published']}] {r['title']}")
+            print(f"  {r['url']}")
+            if r["snippet"]:
+                print(f"  {r['snippet']}")
+
+    return _emit_inspect(items, args.json, _fmt)
+
+
+def _run_inspect_cli(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="social_pulse inspect",
+        description="Layer 2 primary-artifact inspector (OpenAlex, arXiv HTML, HF, Reddit comments, GitHub PRs/code, RSS).",
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pc = sub.add_parser("cites", help="Search OpenAlex works or find forward citations")
+    pc.add_argument("query", nargs="?", default="")
+    pc.add_argument("--cited-by", default="", help="OpenAlex work ID, URL, DOI, or title")
+    pc.add_argument("--sort", default="relevance_score:desc")
+    pc.add_argument("-n", "--limit", type=int, default=10)
+    pc.add_argument("--json", action="store_true")
+    pc.set_defaults(func=_inspect_cites)
+
+    pa = sub.add_parser("arxiv", help="Fetch arxiv.org/html full text with optional grep")
+    pa.add_argument("arxiv_id", help="arXiv ID (e.g. 2401.00001) or URL")
+    pa.add_argument("--grep", default="", help="Case-insensitive regex filter")
+    pa.add_argument("--max-lines", type=int, default=120)
+    pa.add_argument("-n", "--limit", type=int, default=10)
+    pa.add_argument("--json", action="store_true")
+    pa.set_defaults(func=_inspect_arxiv)
+
+    ph = sub.add_parser("hf", help="Fetch HuggingFace daily papers, discussions, or README")
+    ph.add_argument("repo", nargs="?", default="", help="HuggingFace repo id (owner/name)")
+    ph.add_argument("--daily-papers", action="store_true")
+    ph.add_argument("--discussions", action="store_true")
+    ph.add_argument("--readme", action="store_true")
+    ph.add_argument("--max-lines", type=int, default=120)
+    ph.add_argument("-n", "--limit", type=int, default=10)
+    ph.add_argument("--json", action="store_true")
+    ph.set_defaults(func=_inspect_hf)
+
+    pr = sub.add_parser("reddit", help="Fetch Reddit thread comments via Arctic Shift")
+    pr.add_argument("post_id", help="Reddit post ID or URL")
+    pr.add_argument("-n", "--limit", type=int, default=15)
+    pr.add_argument("--json", action="store_true")
+    pr.set_defaults(func=_inspect_reddit)
+
+    pg = sub.add_parser("gh-prs", help="Search unmerged GitHub PRs, inspect PR body, or search code")
+    pg.add_argument("query", nargs="?", default="")
+    pg.add_argument("--repo", action="append", default=[], help="Filter by owner/repo")
+    pg.add_argument("--pr", default="", help="Fetch single PR details (owner/repo#num or URL)")
+    pg.add_argument("--code", action="store_true", help="Search repository code via gh")
+    pg.add_argument("-n", "--limit", type=int, default=10)
+    pg.add_argument("--json", action="store_true")
+    pg.set_defaults(func=_inspect_gh_prs)
+
+    pf = sub.add_parser("rss", help="Fetch and optionally filter any RSS 2.0 or Atom feed")
+    pf.add_argument("url")
+    pf.add_argument("--query", default="", help="Case-insensitive substring filter")
+    pf.add_argument("-n", "--limit", type=int, default=10)
+    pf.add_argument("--json", action="store_true")
+    pf.set_defaults(func=_inspect_rss)
+
+    args = p.parse_args(argv)
+    try:
+        return args.func(args)
+    except urllib.error.HTTPError as exc:
+        hint = " (hint: set OPENALEX_API_KEY)" if exc.code == 429 and "openalex.org" in str(exc.url) else ""
+        print(f"HTTP {exc.code}: {exc.reason} ({exc.url}){hint}", file=sys.stderr)
+        return 2
+    except (urllib.error.URLError, TimeoutError, OSError, ET.ParseError, RuntimeError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Inspect error: {exc}", file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv_list = list(sys.argv[1:] if argv is None else argv)
+    if argv_list and argv_list[0] == "inspect":
+        return _run_inspect_cli(argv_list[1:])
+
     parser = argparse.ArgumentParser(
         prog="social_pulse",
         description="Parallel multi-source social & technical signal triangulation.",
@@ -1087,25 +1982,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--sources",
         default="auto",
-        help="Comma-separated sources or 'auto' (knitter,hn,github,hf,reddit,lobsters,arxiv)",
+        help="Comma-separated sources, 'auto' (default 7 + github_prs/rss when set), or 'all'",
     )
     parser.add_argument("--knitter-handles", action="append", default=[], help="X handle(s) for knitter -u")
     parser.add_argument("--pull-images", type=pathlib.Path, help="Pass --images <dir> to knitter")
     parser.add_argument("--subreddits", action="append", default=[], help="Comma-separated subreddits")
+    parser.add_argument("--repo", action="append", default=[], help="Repository filter (owner/repo) for github_prs")
+    parser.add_argument("--rss", action="append", default=[], help="RSS/Atom feed URL(s)")
     parser.add_argument("--days", type=int, default=14, help="Lookback window in days (default: 14)")
     parser.add_argument("--limit", type=int, default=20, help="Max ranked clusters (default: 20)")
     parser.add_argument("--format", choices=("md", "json"), default="md", help="Output format")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_list)
 
     handles = _split_csv_flags(args.knitter_handles)
     subreddits = _split_csv_flags(args.subreddits)
-    if not args.query.strip() and not handles:
-        parser.error("provide --query or --knitter-handles")
+    repos = _split_csv_flags(args.repo)
+    rss_urls = _split_csv_flags(args.rss)
+    if not args.query.strip() and not handles and not repos and not rss_urls:
+        parser.error("provide --query, --knitter-handles, --repo, or --rss")
     if args.days < 1 or args.limit < 1:
         parser.error("--days and --limit must be >= 1")
 
-    if args.sources.strip().lower() == "auto":
-        sources = list(ALL_SOURCES)
+    src_mode = args.sources.strip().lower()
+    if src_mode == "auto":
+        sources = list(DEFAULT_SOURCES)
+        if repos and "github_prs" not in sources:
+            sources.append("github_prs")
+        if rss_urls and "rss" not in sources:
+            sources.append("rss")
+    elif src_mode == "all":
+        sources = [s for s in ALL_SOURCES if s != "rss" or rss_urls]
     else:
         sources = [s.lower() for s in _split_csv_flags([args.sources])]
         unknown = [s for s in sources if s not in ALL_SOURCES]
@@ -1120,6 +2026,8 @@ def main(argv: list[str] | None = None) -> int:
         pull_images=args.pull_images,
         days=args.days,
         limit=args.limit,
+        repos=repos,
+        rss_urls=rss_urls,
     )
 
     if args.format == "json":

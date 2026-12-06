@@ -39,12 +39,12 @@ Apply whenever designing, building, restyling, or auditing web UI/UX (skip on pu
 3. Enforce `[hidden] { display: none !important; }`, frequency-gated motion (`0ms` on `100+/day` actions), `>= 44x44px` coarse-pointer targets, `>= 16px` mobile inputs, CSP hygiene, and native `<dialog>` / `popover` primitives.
 4. Run `ui_gate.py --path <ui_dir> --widths 1440,768,390,320 --screenshots-dir <out_dir> --strict` (or `ui_slop_audit.py --path <ui_dir> --strict`), inspect rendered screenshots via the decoupled Visual Critic -> Code Critic loop, and resolve every error and warning.
 
-## 5. `nitter-social-intel` (Multi-Source Ground Truth)
+## 5. `nitter-social-intel` (Multi-Source & Frontier Research Ground Truth)
 
-When gathering live social, builder, visual, market, security, or technical signal across domains:
+Trigger before non-trivial design, architecture, algorithm, quantization, fast-moving SDK, or visual UI scouting (skip on routine bugfixes and small local refactors):
 
-1. Run `social_pulse.py --query ...` (concurrent cross-source harvester across `knitter`, HN, GitHub, HuggingFace, Reddit, Lobsters, arXiv with URL deduplication) or `knitter` (`4dfc776`: `--probe`, endpoint-scoped cooldowns, search `404` failover, SQLite `--local`, and `--images` pulling paired with `view_file` for visual UI/chart inspection alongside `anti-slop-ui`).
-2. Never bypass anti-bot/CAPTCHA/403 gates, never dump raw RSS/XML/JSON blobs into parent context, and verify primary commits, benchmarks, advisories, or papers before citing.
+1. Run `social_pulse.py --query ...` (concurrent cross-source pulse across `knitter`, HN, GitHub repos/unmerged PRs, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv, OpenAlex, and RSS with URL deduplication) or `social_pulse.py inspect {gh-prs,arxiv,cites,hf,reddit,rss}` plus `knitter` (`4dfc776`: `--probe`, cooldown failover, SQLite `--local`, and `--images` paired with `view_file` alongside `anti-slop-ui`).
+2. Never bypass anti-bot/CAPTCHA/403 gates, never dump raw RSS/HTML/JSON blobs into parent context, and verify primary commits, PR diffs, arXiv HTML equations/tables, or advisories in 3 to 5 lines before adopting them.
 
 ## 6. Subagents, Swarms, `/teamwork` & Repo Hygiene
 

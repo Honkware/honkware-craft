@@ -27,20 +27,26 @@ Verification workflow:
 
 ## 2. AI, Local LLMs, Quantization, and Inference
 
-Combine live X benchmarks, HuggingFace trending models/daily papers, `llamaperf.com` community runs, HN, and arXiv.
+Combine live X benchmarks, HuggingFace trending models/daily papers, `llamaperf.com` community runs, unmerged upstream PRs, HN, and arXiv.
 
 ```bash
 python3 scripts/social_pulse.py \
   --query '(NVFP4 OR MXFP8 OR EXL3 OR "llama.cpp" OR vLLM OR "tok/s")' \
-  --sources knitter,hn,github,hf,arxiv,reddit \
+  --sources knitter,hn,github,github_prs,hf,arxiv,reddit \
+  --repo vllm-project/vllm,sgl-project/sglang,ggml-org/llama.cpp \
   --subreddits LocalLLaMA,MachineLearning \
   --pull-images /tmp/llm_plots \
   --days 14 --limit 12
 ```
 
-For targeted benchmark or `llamaperf` cross-checks:
+For targeted Layer 2 inspection into unmerged PRs, paper ablations, forward citations, and model discussions:
 
 ```bash
+python3 scripts/social_pulse.py inspect gh-prs "speculative" --repo vllm-project/vllm,sgl-project/sglang -n 10
+python3 scripts/social_pulse.py inspect arxiv 2501.01234 --grep "ablation|table|tok/s" -n 8
+python3 scripts/social_pulse.py inspect cites --cited-by "Gated Delta Networks" -n 10
+python3 scripts/social_pulse.py inspect hf "<owner>/<repo>" --discussions -n 10
+python3 scripts/social_pulse.py inspect reddit <post_id> -n 15
 python3 ~/.cache/knitter-cli/knitter.py -n 15 \
   '(tok/s OR "tokens/s" OR llamaperf) AND (NVFP4 OR GGUF OR EXL3 OR MTP OR DSpark OR 5090 OR "PRO 6000")'
 ```
@@ -48,22 +54,27 @@ python3 ~/.cache/knitter-cli/knitter.py -n 15 \
 Distillation checklist:
 - Separate single-stream `M=1` decode from batched `B=8`/`B=64`, speculative decoding (`MTP`, `DFlash`, `DSpark`), and prefill `pp` throughput.
 - Record exact model weights (native `NVFP4`/`MXFP8` vs post-training requant), context length (`32K`/`131K`), prompt workload, GPU model, and VRAM footprint.
-- Verify HuggingFace model IDs, quantization configs, and arXiv paper IDs before citing benchmark claims.
+- Verify HuggingFace model IDs, quantization configs, PR diffs, and arXiv HTML tables before citing benchmark claims.
 
 ## 3. Systems, Rust, Go, Zig, and Compilers
 
-Prioritize HN, Lobsters (`rust`, `compilers`, `linux`, `c`, `databases`), GitHub repos, and arXiv `cs.PL`/`cs.OS` papers.
+Prioritize HN, Lobsters (`rust`, `compilers`, `linux`, `c`, `databases`), GitHub repos and open PRs, project release feeds, and arXiv `cs.PL`/`cs.OS` papers.
 
 ```bash
 python3 scripts/social_pulse.py \
   --query '(allocator OR io_uring OR SIMD OR "lock-free" OR Cranelift OR LLVM)' \
-  --sources knitter,hn,github,lobsters,arxiv \
+  --sources knitter,hn,github,github_prs,lobsters,arxiv \
+  --repo rust-lang/rust,bytecodealliance/wasmtime \
   --days 21 --limit 12
+
+# Drill into open PR design discussions or project release feeds
+python3 scripts/social_pulse.py inspect gh-prs --pr rust-lang/rust#<num>
+python3 scripts/social_pulse.py inspect rss "https://blog.rust-lang.org/feed.xml" --query "allocator" -n 8
 ```
 
 What to extract:
 - Confirm reproducibility flags (`cargo bench`, compiler version, CPU microarchitecture, thread pinning, warm vs cold cache).
-- Inspect primary repo diffs (`gh repo view <owner/repo>`) or pulled flamegraph/latency-percentile plots (`--pull-images` + `view_file`) instead of relying on headline speedup ratios.
+- Inspect primary repo diffs (`inspect gh-prs` / `gh repo view <owner/repo>`) or pulled flamegraph/latency-percentile plots (`--pull-images` + `view_file`) instead of relying on headline speedup ratios.
 
 ## 4. Quant Finance, Crypto, and Prediction Markets
 
