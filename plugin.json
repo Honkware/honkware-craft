@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "honkware-craft",
+  "displayName": "Honkware Craft",
+  "version": "3.0.0",
+  "description": "Six-skill suite for 2026 stack selection, Rust token efficiency, code/git craft, universal UI verification, and live social intel.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Select the optimal 2026 stack for a new project and verify local toolchains",
+    "Audit this repository for code craft, token hotspots, and UI contrast or layout defects",
+    "Gather live multi-source engineering and UI ground truth with knitter and social_pulse"
+  ],
+  "author": {
+    "name": "Honkware",
+    "url": "https://github.com/Honkware"
+  },
+  "homepage": "https://github.com/Honkware/honkware-craft",
+  "repository": "https://github.com/Honkware/honkware-craft",
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "engineering",
+    "ui-verification",
+    "token-efficiency",
+    "stack-selection",
+    "social-intel"
+  ]
+}
