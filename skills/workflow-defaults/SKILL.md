@@ -1,10 +1,10 @@
 ---
 name: workflow-defaults
-description: Mandatory session workflow defaults for every coding, stack selection, writing, UI, research, review, commit, or /teamwork task across all repositories. Load at the start of every task to synchronize token-lean, stack-selector, human-writer-and-committer, anti-slop-ui, and nitter-social-intel across direct execution and subagents without polluting git trees.
+description: Mandatory session workflow defaults for every coding, stack selection, optimization, writing, UI, research, review, commit, or /teamwork task across all repositories. Load at the start of every task to synchronize token-lean, stack-selector, human-writer-and-committer, anti-slop-ui, nitter-social-intel, and delusional-prompter across direct execution and subagents without polluting git trees.
 ---
 # Global Workflow Defaults
 
-Apply all five worker skill contracts together across every direct session, subagent, swarm, and `/teamwork` run.
+Apply all six active worker skill contracts together across every direct session, subagent, swarm, and `/teamwork` run.
 
 ## 1. `token-lean` (Execution & Context Discipline)
 
@@ -46,7 +46,15 @@ Trigger before non-trivial design, architecture, algorithm, quantization, fast-m
 1. Run `social_pulse.py --query ...` (concurrent cross-source pulse across `knitter`, HN, GitHub repos/unmerged PRs, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv, OpenAlex, and RSS with URL deduplication) or `social_pulse.py inspect {gh-prs,arxiv,cites,hf,reddit,rss}` plus `knitter` (`4dfc776`: `--probe`, cooldown failover, SQLite `--local`, and `--images` paired with `view_file` alongside `anti-slop-ui`).
 2. Never bypass anti-bot/CAPTCHA/403 gates, never dump raw RSS/HTML/JSON blobs into parent context, and verify primary commits, PR diffs, arXiv HTML equations/tables, or advisories in 3 to 5 lines before adopting them.
 
-## 6. Subagents, Swarms, `/teamwork` & Repo Hygiene
+## 6. `delusional-prompter` (Physics-Floor Breakthroughs & Verification)
 
-1. Every orchestrator dispatch prompt MUST propagate `token-lean` constraints (parallel batching, reactive wakeup, bounded outputs), `stack-selector` (`stack_probe.py` when stack/libraries are unspecified) + `human-writer-and-committer` (`calibrate_repo.py`, `<thought>` SOTA tournament, oracle parity tests, `forensic_audit.py --strict`) on coding/doc/review/commit tasks, `anti-slop-ui` (`ui_palette.py`, `ui_gate.py` / `ui_slop_audit.py`) on UI tasks, and `nitter-social-intel` (`knitter`, `social_pulse.py`) on social/community recon tasks.
+Activate automatically only on open-ended, high-leverage tasks with measurable objectives (speed, latency, memory, throughput, LOC compression, ML/RL/search, or kernel/algorithm breakthroughs); skip bounded bugfixes, CRUD wiring, or tasks lacking an executable oracle:
+
+1. Compute physical hardware and information ceilings via `floor_bench.py roofline --measure-bw` before editing, and pair cross-domain assumption inversion with `nitter-social-intel` recon when algorithmic ceilings move.
+2. Measure clean release baselines and run autonomous internal pushback rounds (`rounds 1-5`) via oracle-gated interleaved A/B `floor_bench.py bench --oracle-cmd ... --ledger ...` and `floor_bench.py loc --base HEAD --strict-no-test-drop`.
+3. Pair with `human-writer-and-committer` (`<thought>` Prior-Breaking Tournament, reference-oracle tests, `forensic_audit.py --strict`) and report verified before/after metrics, remaining floor gap, and any reverted rounds via `floor_bench.py report`.
+
+## 7. Subagents, Swarms, `/teamwork` & Repo Hygiene
+
+1. Every orchestrator dispatch prompt MUST propagate `token-lean` constraints (parallel batching, reactive wakeup, bounded outputs), `stack-selector` (`stack_probe.py` when stack/libraries are unspecified) + `human-writer-and-committer` (`calibrate_repo.py`, `<thought>` SOTA tournament, oracle parity tests, `forensic_audit.py --strict`) on coding/doc/review/commit tasks, `anti-slop-ui` (`ui_palette.py`, `ui_gate.py` / `ui_slop_audit.py`) on UI tasks, `nitter-social-intel` (`knitter`, `social_pulse.py`) on social/community recon tasks, and `delusional-prompter` (`floor_bench.py`) on high-leverage optimization, architecture compression, or algorithm breakthrough tasks.
 2. Never commit `.agents/` or personal workflow rule files to any repository unless explicitly requested; if creating a local `.agents/rules/workflow.md`, add `.agents/` to `.git/info/exclude`.

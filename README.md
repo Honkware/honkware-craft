@@ -1,18 +1,19 @@
 # Honkware Craft
 
-Six coordinated engineering skills and an always-on rule set packaged as a standalone Google Antigravity plugin (`rules/AGENTS.md` + `skills/`). It covers 2026 technology stack selection, multi-threaded Rust repository mapping and log compression, code/prose/git stylometry auditing, universal web UI token synthesis and Chromium verification, and live multi-source social/technical research.
+Seven coordinated engineering skills and an always-on rule set packaged as a standalone Google Antigravity plugin (`rules/AGENTS.md` + `skills/`). It covers 2026 technology stack selection, multi-threaded Rust repository mapping and log compression, code/prose/git stylometry auditing, universal web UI token synthesis and Chromium verification, live multi-source social/technical research, and physics-floor optimization with oracle-gated A/B benchmarking.
 
 ## Bundled Components
 
 | Component | Entry Script / Path | Role |
 |---|---|---|
-| Always-on rules | `rules/AGENTS.md` | Coordinates all six skills across main conversations and background subagents |
-| `workflow-defaults` | `skills/workflow-defaults/SKILL.md` | Top-level session contract wiring all five worker skills without `.agents/` git pollution |
+| Always-on rules | `rules/AGENTS.md` | Coordinates all seven skills across main conversations and background subagents |
+| `workflow-defaults` | `skills/workflow-defaults/SKILL.md` | Top-level session contract wiring all six active worker skills without `.agents/` git pollution |
 | `stack-selector` | `skills/stack-selector/scripts/stack_probe.py` | Probes 19 toolchains and hardware, scores stacks across 6 Pareto axes, and flags legacy deps |
 | `token-lean` | `skills/token-lean/scripts/{repo_map,run_filtered,context_profiler}.py` | Native multi-threaded Rust (`token_lean_core.rs`) CSR PageRank + BM25F mapping, slicing, Drain log filtering, and transcript profiling |
 | `human-writer-and-committer` | `skills/human-writer-and-committer/scripts/{calibrate_repo,forensic_audit,schedule_gen}.py` | Native Rust (`craft_core.rs`) calibration, polyglot craft/prose/git forensics (SARIF 2.1), zero-turn `<thought>` SOTA tournament, and Hawkes scheduling |
 | `anti-slop-ui` | `skills/anti-slop-ui/scripts/{ui_palette,ui_gate}.py` | OKLCH + APCA/WCAG token solver (`technical`, `editorial`, `warm`, `swiss`, `atmospheric`) and unified static + Chromium layout gate |
 | `nitter-social-intel` | `skills/nitter-social-intel/scripts/social_pulse.py` | Concurrent deduplicating harvester + `inspect` primary-artifact fetcher across `Honkware/knitter`, HN, GitHub repos/PRs/code, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv HTML, OpenAlex, and RSS |
+| `delusional-prompter` | `skills/delusional-prompter/scripts/floor_bench.py` | Hardware roofline profiler, oracle-gated interleaved A/B benchmarker (bootstrap CI + permutation p-value), LOC/test erosion auditor, and JSONL ledger reporter |
 
 ## Installation
 
@@ -29,14 +30,14 @@ In the Antigravity Desktop App, open **Customizations -> Plugins -> Install from
 
 ### Local Skill Deduplication and Path A Sanity Check
 
-When installing this plugin via `agy plugin install`, delete any manual local copies of these six folders (`stack-selector`, `token-lean`, `human-writer-and-committer`, `anti-slop-ui`, `nitter-social-intel`, `workflow-defaults`) from `~/.gemini/skills/` or `~/.gemini/config/skills/` so local folders never shadow plugin updates.
+When installing this plugin via `agy plugin install`, delete any manual local copies of these seven folders (`stack-selector`, `token-lean`, `human-writer-and-committer`, `anti-slop-ui`, `nitter-social-intel`, `delusional-prompter`, `workflow-defaults`) from `~/.gemini/skills/` or `~/.gemini/config/skills/` so local folders never shadow plugin updates.
 
-If you keep `rules/AGENTS.md` in `~/.gemini/config/plugins/personal-workflow/rules/AGENTS.md` and sync the six skills directly in `~/.gemini/config/skills/` (Path A, shared with Remote Agents without duplicate plugin copies), verify exact alignment with zero duplicates locally:
+If you keep `rules/AGENTS.md` in `~/.gemini/config/plugins/personal-workflow/rules/AGENTS.md` and sync the seven skills directly in `~/.gemini/config/skills/` (Path A, shared with Remote Agents without duplicate plugin copies), verify exact alignment with zero duplicates locally:
 
 ```bash
 python3 - <<'PY'
 import hashlib, pathlib, subprocess, tempfile
-suite = {"stack-selector","token-lean","human-writer-and-committer","anti-slop-ui","nitter-social-intel","workflow-defaults"}
+suite = {"stack-selector","token-lean","human-writer-and-committer","anti-slop-ui","nitter-social-intel","delusional-prompter","workflow-defaults"}
 cfg = pathlib.Path.home() / ".gemini/config"
 with tempfile.TemporaryDirectory() as td:
     subprocess.run(["git","clone","--depth=1","https://github.com/Honkware/honkware-craft",td], check=True)
