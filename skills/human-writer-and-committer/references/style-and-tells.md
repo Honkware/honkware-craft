@@ -37,11 +37,23 @@ Alignment-tuned prose exhibits flat sentence length (`16-22` words per sentence)
 
 | Surface | Principal Register | Synthetic Tell to Cut |
 |---|---|---|
-| **README** | 1-2 sentence factual opener (what it does + runtime/platform), 30s quickstart + parity command, measured table, explicit non-goals/limits, flat `docs/` links. | Above-the-fold "faster than X" boasts, badge walls, emoji headers, `"Welcome to..."`, 120-line install troubleshooting dumps, closing sales paragraphs. |
+| **README** | Peer-calibrated human front door matched to the project's OSS sphere: concise opener, 1-2 plain-bullet capability themes, copy-pasteable verified quickstart, short contributing + license tail; move deep specs/benchmarks to `docs/`. | Verification-log dumps (`"107 passed"`), unasked single-machine benchmark tables, crate-by-crate directory walls, `"Limits and current status"` apology blocks, badge walls, emoji headers, bold-bullet walls, `"Welcome to..."`, closing sales pitches. |
 | **Specs / ADRs / Docs** | Problem + hard constraints, chosen data layout and complexity, 1-2 sentence trade-offs on rejected options. End on the last technical fact. | Rhetorical transitions (`"So how does this work?"`), section previews (`"In this document we explore..."`), summary tails (`"Together, these pieces..."`). |
 | **Commit Messages** | Imperative subject (`5-14` words); body (`1-3` lines) only when explaining non-obvious root causes, invariants, or benchmark deltas. | `"Implement comprehensive X"`, file-by-file diff narration, identical multi-paragraph templates on trivial commits. |
 | **PR Descriptions** | Direct 1-2 sentence change + cause summary, exact test/benchmark commands run, explicit note on untested edges. | `"This PR introduces..."`, four-header boilerplate on a 15-line fix, checkbox theater. |
 | **CLI / Logs / Errors** | Unit-bearing facts (`indexed 14,200 symbols in 8.4 ms`); `op <target>: <cause>` single-line errors (`open config.toml: permission denied`). | Cheerleading (`"Done!"`, `"Ready to go!"`), chatty apologies (`"Oops, something went wrong"`), exclamation marks. |
+
+### README Craft and Peer-Sphere Calibration
+
+Write `README.md` as a concise human front door rather than an internal verification log or agent status dump. Before drafting or refreshing a README, calibrate it to its open-source sphere:
+
+1. **Calibrate against peer repositories first:** Inspect 2-3 respected peer projects in the same domain (via GitHub/web or sibling repos) to match their section rhythm, tone, and density instead of stamping one fixed template across every repo.
+2. **Match envelope to project scope:**
+   - *Engine, runtime, or service (`~60-110` lines):* Optional centered header (title, single bold tagline, 1-3 real badges such as License/CI, compact anchor strip like `About | Getting Started | Contributing`), concise `## About` grouping capabilities under 1-2 plain-bullet themes (never bold-label walls), `## Getting Started` with real build/run/serve invocations, and a short `## Contributing` + license footer.
+   - *Focused CLI tool or small library (`~30-60` lines):* Flat `# name`, 1-2 tight paragraphs on purpose and runtime constraints, `## Install`, `## Usage` with 4-6 real invocations, `## Tests`, and `## License`.
+   - *Research or benchmark artifact:* Only embed a measured table on the front page when measurements are the repo's primary deliverable or explicitly requested by the user (following Section 4 benchmark hygiene).
+3. **Separate front door from verification logs:** Keep raw pass counts (`"107 passed, 0 failed"`), unasked single-machine hardware numbers, internal crate/directory tables, `"Limits and current status"` changelogs, unbuilt roadmaps, and exhaustive CLI flag references out of `README.md`. Put deep architecture notes, full flag manuals, and reproducible benchmark reports in linked `docs/` files.
+4. **Verify every claim against live code:** Every subcommand, flag, model format, endpoint, and build requirement in `README.md` must match current source or `--help` output; prune stale commands and never advertise unbuilt features.
 
 ### High-Signal Prose Tells Enforced or Flagged in Review
 

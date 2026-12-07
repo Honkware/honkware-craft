@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "honkware-craft",
   "displayName": "Honkware Craft",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "description": "Seven-skill suite for 2026 stack selection, Rust token efficiency, code/git craft, universal UI verification, live social/frontier research, and physics-floor breakthrough optimization.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

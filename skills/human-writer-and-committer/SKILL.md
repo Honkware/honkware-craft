@@ -56,7 +56,7 @@ Execute this gate via `references/sota-synthesis.md` before writing code in Mode
 
 Load only the references required for the active task:
 
-1. **Writing, Refactoring, or Humanizing (code, tests, docs, specs, PRs):** Load `references/style-and-tells.md` (plus `sota-synthesis.md` and `language-idioms.md` when touching code). Calibrate, run the `<thought>` SOTA tournament, implement the winning layout, and strip structural, AST, and prose tells.
+1. **Writing, Refactoring, or Humanizing (code, tests, docs, specs, PRs):** Load `references/style-and-tells.md` (plus `sota-synthesis.md` and `language-idioms.md` when touching code). Calibrate, run the `<thought>` SOTA tournament, implement the winning layout, and strip structural, AST, and prose tells. For README authoring or refreshes, calibrate structure and voice to 2-3 peer OSS repos in the project's domain per `references/style-and-tells.md` (concise verified front door; keep test-count dumps, crate walls, and unasked single-machine benchmark numbers out of the main README).
 2. **Live Forward Commits:** Load `sota-synthesis.md`, `style-and-tells.md`, `language-idioms.md`, and `history-pipeline.md`. Land working, tested increments in dependency order (core types/invariants -> algorithms + oracle tests -> I/O adapters -> CI) with natural diff-size variance.
 3. **7-Stage Backfill History:** Load `references/history-pipeline.md` (plus code references if upgrading source first). Slice into a dependency-valid DAG (`C1-C5`), generate Hawkes-process timestamps via `scripts/schedule_gen.py`, emit into a fresh `.git` via `git mktree` + `git commit-tree` with zero reflog scars, and audit with `scripts/forensic_audit.py --strict`.
 4. **Review / Forensic Audit:** Run `scripts/forensic_audit.py --repo <path> --strict` (`--strict-craft` for full-tree craft promotion, `--base <rev>` for branch diffs, `--skip-git` for non-git trees, `--format sarif` for CI/IDE ingestion) and fix every finding.
@@ -87,4 +87,5 @@ python3 "<SKILL_DIR>/scripts/forensic_audit.py" --repo "<REPO_PATH>" [--strict] 
 2. Verify proportionality: no naive hot-path priors (`O(n^2)` scans, N+1 I/O, single-impl traits/ABCs, swallowed errors) and no over-engineered ceremony (`>= 4` tiny single-caller private helpers where 15 inline lines read cleanly).
 3. Check comment asymmetry: zero narration on self-evident code; sharp 1-3 line invariant, layout, safety, or formula notes where non-obvious.
 4. Confirm tests exercise real behaviors and reference-oracle parity vectors, fail when the invariant breaks, and pass cleanly from repo root.
-5. On backfilled histories, confirm core types/primitives landed before adapters and CI, hub files grew incrementally, and 10-20% of sampled commits pass build/type checks.
+5. When touching `README.md`, confirm every command, flag, and capability matches live code and no verification-log dumps, crate tables, or unasked single-machine benchmark tables leaked onto the front page.
+6. On backfilled histories, confirm core types/primitives landed before adapters and CI, hub files grew incrementally, and 10-20% of sampled commits pass build/type checks.

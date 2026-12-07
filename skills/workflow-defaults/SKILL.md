@@ -29,6 +29,7 @@ Apply whenever starting a greenfield build, creating a standalone subsystem, or 
 2. Run the **zero-turn `<thought>` Prior-Breaking Tournament** (`references/sota-synthesis.md`, `references/language-idioms.md`) before coding non-trivial subsystems: combine locked `stack-selector` / `calibrate_repo.py` reality, reject Candidate 0 explicitly, score 2-3 higher-ceiling layouts on proportionality, invariants, and mechanical sympathy, and keep `<= 30` LOC cold glue inline and spartan. Never write `/tmp/sota_gate_*.txt` files.
 3. Pair SOTA, concurrent, binary, or novel mechanisms with compact Reference-Oracle Parity Tests (`oracle_*` / `naive_*`) plus adversarial edge vectors.
 4. Load `references/style-and-tells.md` (and `references/history-pipeline.md` when committing or backfilling via `schedule_gen.py`), strip prose/AST/structural tells (`EM_DASH`, `AI_WATCHWORD`, `BOLD_BULLET_WALL`, `SWALLOWED_EXCEPTION`, `SINGLE_IMPL_ABSTRACTION`, `FRAGMENTED_TINY_HELPERS`), and pass `forensic_audit.py --repo . --strict` (`--skip-git` before initial commit; `--strict-craft` on greenfield builds) with exit `0`.
+5. When writing or refreshing `README.md`, calibrate layout and voice to 2-3 peer OSS repos in the project's domain per `references/style-and-tells.md`: keep it a concise, verified front door (no test-count dumps, crate walls, or unasked single-machine benchmark tables; push deep specs and benchmark reports to `docs/`).
 
 ## 4. `anti-slop-ui` (Universal Frontend Design & Verification)
 
