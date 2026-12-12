@@ -44,6 +44,13 @@ When prompted to "avoid generic purple SaaS UI", uncalibrated agents converge on
    - `Place order` -> `Placing order...` -> `Order #4821 placed`
    - `Approve diff` -> `Approving diff...` -> `Diff approved`
 4. **Actionable error microcopy (`<operation> failed: <cause>. <recovery>`)** - Write `Card declined: postal code mismatch. Check billing ZIP or try another card` instead of `Payment error occurred. Please try again later.`
+5. **Silent normal state on consoles** - Text that only confirms things are fine is noise. Delete `Synced`, `Connected`, `Live data`, `Heartbeat 2s ago`, `0 errors`, `Flat`, `No deposits yet`, and status footers; show a state only once it is abnormal (`Stale`, `Reconnecting`, `Feed unverified`).
+6. **Labels, not sentences, on `Operate` surfaces** - No explanatory or reassuring prose in panes, drawers, banners, or empty states. Write `No proposals`, not `No proposals awaiting review. Treasury moves appear here.`; write `$400 to $600`, not `Increase working limit from $400 to $600.` The one exception is the instruction inside a destructive confirm (`Type KILL to halt`). On these surfaces rule 4 compresses to a phrase: `Approval failed 409 proposal expired`.
+7. **No narrated figures** - A row of labelled numbers beats a generated sentence about them. `Kalshi quotes imply a 2% chance: Yes asks 2.0c, No asks 99.0c.` becomes columns `Chance 2%`, `Yes 2.0c`, `No 99.0c`.
+8. **No parenthetical or mid-dot qualifiers** - Strip `(estimate)`, `(simulated)`, `(N times)`, `(no metadata)` and `A · B · C` chains. Qualify a whole pane once in its heading (`Paper portfolio`, `Expected rewards`) and separate figures with space and labels.
+9. **No capability disclaimers** - Do not print what the build or mode cannot do (`No real orders: real-order code is not in this build`, `Read-only, nothing can be bought from this console`). The mode word carries it.
+10. **No bullet markers in product UI** - Lists of facts are rows or labelled figures with hairline dividers, never `<ul>` discs or dash prefixes.
+11. **Avoid words that collide with a mode** - A chart range tab named `LIVE` beside a live-trading mode reads as a mode claim; name it by its span (`5M`).
 
 ---
 
@@ -52,6 +59,10 @@ When prompted to "avoid generic purple SaaS UI", uncalibrated agents converge on
 | Failure Mode | Symptom | Fix & Verification Rule |
 |---|---|---|
 | **Card-itis (nested boxes)** | Outer card -> section card -> metric sub-cards eating 96px of horizontal padding on `390px` screens | Flatten hierarchy: use whitespace, section headings, and `1px` internal hairlines (`--line`) |
+| **Shouting mode banner** | A full-width `SHADOW · SIMULATED` status rail, uppercase chips, and per-figure `(simulated)` tags on the safe default mode | The safe mode is one muted word beside the wordmark; the dangerous mode gets the weight (solid red chip, red rule under the top bar, filled stop control) |
+| **State as pills** | Every row carrying filled badges for venue, category, and status, with a duplicate chip repeating an alert strip | Plain muted text for attributes, attention colour only on abnormal words, one alert surface per condition |
+| **Dead controls on screen** | An emergency or approve button shown, enabled or greyed, in a mode where it can do nothing | Hide the control with a mode attribute on `<body>` (`body[data-mode="shadow"] #btn-kill { display: none; }`) and keep it prominent where it acts |
+| **Gauge and pill market cards** | Probability dials and Yes/No pills per market in a card grid | One table (`Market`, `Chance`, `Yes`, `No`, `Spread`, `Position`) that stacks into labelled figures at `<= 520px` |
 | **Uncontained flex/grid overflow** | Wide tables, `<pre>` blocks, or long URLs pushing `documentElement.scrollWidth > innerWidth` on mobile | Add `min-width: 0` on every flex/grid ancestor and wrap tables in `max-width: 100%; overflow-x: auto` |
 | **Wrapped short button/tab labels** | `"Add to cart"` or `"Rule Diffs"` breaking onto 2 awkward lines at `320-390px` (`BUTTON_LABEL_WRAPPED`) | Set `white-space: nowrap; flex-shrink: 0` on short buttons/tabs and reflow toolbar containers with `flex-wrap: wrap` |
 | **Unbounded full-bleed prose** | `<p>` paragraphs stretching `110-140ch` across `1440px` desktop monitors (`PROSE_LINE_TOO_WIDE`) | Cap prose containers at `max-width: 68ch` (`55-75ch` target range) |
