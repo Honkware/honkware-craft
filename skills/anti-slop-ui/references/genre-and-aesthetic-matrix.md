@@ -35,7 +35,7 @@ Every web surface solves a concrete human task inside a specific aesthetic voice
 
 ---
 
-## 2. The 5 Aesthetic Registers & Anti-Mismatch Rules
+## 2. The 6 Aesthetic Registers & Anti-Mismatch Rules
 
 | Register | Light Mode `--bg` / `--fg` | Dark Mode `--bg` / `--fg` | Font Pairing | Corner & Border Posture |
 |---|---|---|---|---|
@@ -44,12 +44,21 @@ Every web surface solves a concrete human task inside a specific aesthetic voice
 | **Warm Craft Consumer** | `oklch(0.978 0.014 75)` / `oklch(0.21 0.014 55)` | `oklch(0.172 0.010 55)` / `oklch(0.945 0.010 75)` | Plus Jakarta Sans / General Sans + system sans | `8-12px` radii, soft tonal surface steps, warm photography |
 | **Swiss / Structural Grid** | `oklch(0.990 0.001 0)` / `oklch(0.14 0.001 0)` | `oklch(0.148 0.002 0)` / `oklch(0.96 0.001 0)` | Neue Haas / Space Grotesk / Inter + tabular mono | `0-2px` sharp edges, visible structural cell borders |
 | **Atmospheric Studio** | `oklch(0.976 0.010 270)` / `oklch(0.19 0.014 270)` | `oklch(0.152 0.012 270)` / `oklch(0.95 0.006 270)` | Satoshi / Cabinet Grotesk + clean UI sans | `6-10px` radii, subtle specular top border (`14%` mix) |
+| **Calm Daylight / Japanese Craft** | `oklch(0.986 0.006 95)` / `oklch(0.19 0.008 240)` | `oklch(0.160 0.006 240)` / `oklch(0.948 0.006 95)` | Inter / Hiragino Sans + clean system sans (`15-16px` body, never cramped `12px` defaults) | `6-10px` soft-rect radii (pills sparingly for compact filter chips/toggles), airy paper/stone/mist surfaces, soft botanical or sky single-family accent, generous breathing room, unified tonal badges, subtle intentional micro-motion |
+
+### Reference-Site Calibration ("Rip" Discipline)
+Before writing CSS or drafting a redesign, inspect 2-3 high-craft real products in the target genre and extract concrete proportions instead of relying on generic template averages:
+1. **Typography scale & floor** - Measure body size (`15-16px` for calm consumer/productivity tools; never `12px` default prose), heading-to-body jump, and weight contrast.
+2. **Spacing rhythm & density** - Note container max-width, section breathing room, row padding, and how whitespace replaces nested card borders.
+3. **Corner-radius & badge restraint** - Observe where soft-rect radii (`6-10px`) stop and where full pills actually belong (compact removable chips or switches only), plus how few badge hues appear on one card.
+4. **Button & motion cadence** - Count primary vs secondary buttons per viewport band and match interaction durations to action frequency.
 
 ### Anti-Mismatch Calibration Check
 Before writing CSS, verify that both axes match the domain:
 1. **Consumer food, apparel, health, or local storefront (`Transact`)** - Default to **Light** polarity in `Warm Craft Consumer` or `Editorial & Literary` unless the brand explicitly specifies night/luxury dark mode. Never apply dark hacker slate + monospace labels to everyday consumer shopping.
 2. **Infrastructure, compilers, observability, trading, or database consoles (`Operate`)** - Use `Precision Technical` or `Swiss / Structural Grid` (light, dark, or `light-dark()` user preference). Never inject unrequested terracotta `#D97757` + italic serif headlines.
 3. **Longform essays, legal analysis, or documentation (`Read`)** - Prioritize `Editorial & Literary` or `Precision Technical` with `light-dark()` support and `|Lc| >= 85` body ink.
+4. **Consumer productivity, calm workspaces, personal tools, planners, and companion apps (`Operate` / `Converse`)** - Default to `Calm Daylight / Japanese Craft` (light-first with calm dark polarity support): neutral paper/stone/mist surfaces, single-family botanical or sky accent, `15-16px` readable body text, `6-10px` soft-rect radii, unified tonal badges, and generous whitespace.
 
 ---
 

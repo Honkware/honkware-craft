@@ -18,7 +18,7 @@ Construct depth through subtle lightness steps along one coherent base hue `H` r
 | `--raised` | `oklch(L_bg + 0.076 C H)` | `oklch(L_bg - 0.058 C H)` | Active pills/tabs, floating popovers, toasts, hover states |
 | `--raised-hover` | `oklch(L_bg + 0.110 C H)` | `oklch(L_bg - 0.086 C H)` | Secondary button hover (`@media (hover: hover)`) |
 
-Chroma (`C`) on neutral surfaces stays tightly bounded by register: `0.001-0.003` (`swiss`), `0.005-0.008` (`technical`), `0.008-0.012` (`editorial`, `atmospheric`), `0.010-0.016` (`warm`).
+Chroma (`C`) on neutral surfaces stays tightly bounded by register: `0.001-0.003` (`swiss`), `0.005-0.008` (`technical`, `daylight`), `0.008-0.012` (`editorial`, `atmospheric`), `0.010-0.016` (`warm`).
 
 ### 1.2 sRGB Binary-Search Gamut Clamping & Display-P3
 High OKLCH chroma at extreme lightness (`L > 0.85` or `L < 0.25`) exceeds the sRGB cube; naive channel clipping shifts hue noticeably (e.g., blue clipping toward purple). `scripts/ui_palette.py` performs 32-step binary search on `C` at fixed `(L, H)` via Ottosson's Oklab -> LMS^3 -> linear sRGB matrix so every emitted token sits cleanly inside sRGB, with optional progressive enhancement for wide-gamut displays:

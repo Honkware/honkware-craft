@@ -15,6 +15,9 @@ Distributional LLM UI defects cluster into five distinct layers: first-order sta
 | **Static card `backdrop-blur`** | Burns compositor fill-rate and muddies text contrast over busy backgrounds | Solid `--surface` fills on in-flow panels; reserve `backdrop-filter: blur(8px)` for sticky bars and modal backdrops |
 | **Opacity-faded text (`text-fg/40`, `opacity-50`)** | Fails WCAG AA (`4.5:1`) and APCA (`|Lc| >= 58`) over tinted containers | Calibrated `--fg-2` and `--fg-muted` tokens solved against all 3 surface tiers |
 | **Pure `#000000` canvas + `#ffffff` ink** | Causes astigmatic halation glare on OLED/mini-LED panels | Lifted obsidian (`oklch(0.15-0.17 ...)`) paired with off-white ink (`oklch(0.94-0.96 ...)`) |
+| **Decorative colored status dots (`COLORED_STATUS_DOT`)** | Small `4-10px` colored circles stamped beside labels, headings, or cards scream default AI template | Clean typography, hairline tonal text labels, or purposeful SVG icons only when signaling genuine live state deltas |
+| **Pill / oval-itis (`EXCESSIVE_PILL_RADIUS`)** | Slapping `border-radius: 9999px` / `rounded-full` onto every button, tag, company badge, and metadata label produces bubbly template soup | Reserve full pills selectively for compact removable filter chips, switches, or segmented controls; use intentional `6-10px` soft-rect/squircle radii for buttons, badges, and cards |
+| **Rainbow semantic badge soup** | Mixing unrelated bright green, blue, amber, and purple badges on the same card fragments hierarchy | Keep routine metadata and positive match cues inside one calm cohesive tonal family; reserve warning/danger hue strictly for true cautions or errors |
 
 ---
 
@@ -70,6 +73,16 @@ When prompted to "avoid generic purple SaaS UI", uncalibrated agents converge on
 | **iOS mobile input auto-zoom trap** | `<input>` / `<select>` / `<textarea>` with `font-size: 13-14px` on `<= 480px` viewports (`IOS_INPUT_ZOOM_TRAP`) | Enforce `font-size: 16px` (`1rem`) on form inputs under `@media (pointer: coarse)` or `@media (max-width: 480px)` |
 | **Undersized touch targets** | `24x24px` icon buttons or `28px`-tall pills on touch viewports (`TOUCH_TARGET_SMALL`) | Keep desktop controls compact (`28-36px`) and expand hit areas to `>= 44x44px` under `@media (pointer: coarse)` |
 | **Flow sibling collisions** | Negative margins or fixed heights causing sibling cards/buttons to overlap (`ELEMENT_OVERLAP`) | Use `gap` in CSS Grid/Flexbox and `min-height` instead of rigid `height` on text-bearing boxes |
+
+### 4.1 Product Flow & State Honesty Anti-Patterns
+
+| Failure Mode | Symptom | Fix & Verification Rule |
+|---|---|---|
+| **Column-trapped or boxed empty states (`GRID_EMPTY_STATE_UNSPANNED`)** | An empty state sits crammed inside column 1 of a multi-column CSS grid or wrapped in a heavy bordered card box | Span `grid-column: 1 / -1`, center horizontally (`margin-inline: auto`), and embed directly into `--bg` with generous padding and zero box chrome |
+| **Viewport-clipping, sticky popovers (`POPOVER_UNBOUNDED_HEIGHT`)** | Tall filter or action popovers extend past the bottom edge of the viewport, hiding primary buttons, or stay stuck open after an action succeeds | Enforce `max-height: calc(100dvh - 5.5rem); overflow-y: auto; overscroll-behavior: contain` on every `popover="auto"` or floating menu, and call `hidePopover()` once a primary action succeeds |
+| **Nanny `"Step 1:"` banners & redundant controls (`NANNY_STEP_BANNER`)** | Loud top `"Step 1 / Step 2"` tutorial strips nag users outside modal onboarding wizards, or two overlapping controls edit the same dimension (e.g. a mode selector plus a duplicate checkbox for one of its modes) | Guide flow through layout hierarchy and quiet inline cues; collapse overlapping controls for one dimension into a single unified multi-select control |
+| **Blank text-input walls & invisible active filters** | Setup or filter flows confront users with empty free-text boxes, or active filters disappear into a closed popover with no visible summary | Lead with curated clickable preset chips plus search and a custom input escape hatch; render active filters as a compact row of 1-click removable (`x`) pills that stays `[hidden]` when zero filters are active |
+| **Stale integration CTA & internal key leaks** | Authenticated accounts still show `"Connect <Provider>"`, setup cannot be re-opened later, or raw internal/binary keys (`*_base64`, `setting_*`, raw document stream bytes) leak into profile/settings tables | Swap `"Connect <Provider>"` immediately to a persistent connected indicator + account identity + `"Disconnect"`/`"Sync"` controls, allow re-running setup anytime from Settings/Profile, and strip internal/binary keys before rendering user-facing tables |
 
 ---
 

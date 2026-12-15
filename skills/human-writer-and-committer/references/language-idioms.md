@@ -33,6 +33,8 @@ Keep shared globals immutable or explicitly synchronized so C extensions and pur
 | Optional-bag state `{ loading?: boolean; data?: T; error?: string }`, `any`, `IFooService` | Closed **discriminated unions** with exhaustive `satisfies never` switches and branded scalar IDs (`type OrderId = string & { readonly __brand: unique symbol }`) |
 | `Axios` / `Lodash` / `Moment` for basic ops; manual event/listener teardown leaks | Native `fetch`, `AbortSignal.any([sig, AbortSignal.timeout(ms)])`, `Object.groupBy`, `structuredClone`, `Intl`, explicit resource management **`using`** (`Symbol.dispose`) |
 | Plain `{}` objects for dynamic maps or binary protocols; React `useEffect` syncing derived state | `Map<K, V>` / `Set<T>` for dynamic keys, `Uint8Array` / `Float64Array` / `DataView` for binary frames, inline render derivation in React |
+| Blocking HTTP handlers awaiting multi-API fan-out, external boards, or local LLM/embedding inference behind 30-60s proxies; exposing `*_base64` / `setting_*` keys in JSON | Return local/cached state in **`< 200ms`**, dispatch background fan-out with idempotent per-key guards + client refresh hooks, and strip internal/binary keys (`*_base64`, `setting_*`) at the API boundary |
+| Naive `.includes()` on 2-letter codes (`UT`, `OR`, `IN`) or short exclusions (`intern`) false-matching `Stuttgart` / `New York` / `Internal Tools`; `.split(',')` breaking `City, ST` | **Delimiter/word-boundary regexes**, pair-preserving comma splitting (`City, ST` vs `City1, City2`), and identical server-SQL / client-JS filter predicates with adversarial negative-match unit tests |
 
 ## Go (1.24+)
 
@@ -57,6 +59,8 @@ Keep shared globals immutable or explicitly synchronized so C extensions and pur
 | Application `for` loop issuing `SELECT` / `INSERT` per item (`N+1`) | Single set-based statement via `UNNEST($1::bigint[], $2::text[])`, prepared batch transactions, `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`, or Arrow/`COPY` ingest |
 | `LIMIT 50 OFFSET 20000` pagination; `SELECT *` + application filtering | **Keyset cursor** `WHERE (ts, id) < ($1, $2) ORDER BY ts DESC, id DESC LIMIT 50`; push projections, `FILTER (WHERE ...)`, and window functions (`ROW_NUMBER`, `LAG`) into SQL |
 | Default-mode untyped SQLite files; loading multi-GB CSV/Parquet into Pandas | SQLite `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;` + **`CREATE TABLE ... STRICT`** (`WITHOUT ROWID` on compound PKs); **DuckDB** direct Parquet/JSON vectorized scans |
+| Guessing SQL column names from memory; unguarded `ALTER TABLE ADD COLUMN` migrations or dynamic defaults | Verify every query against live table DDL / **`PRAGMA table_info`** and cover every query path in tests; guard additive `ALTER TABLE ADD COLUMN` with `PRAGMA table_info` checks + constant defaults, then backfill dynamic values afterward |
+| Raw user search terms in SQLite FTS5 `MATCH` (`C++`, `node.js`, `-flag` syntax errors) or `LIKE '%code%'` on short codes (`UT`, `OR`, `IN`) | **Sanitize/quote FTS5 `MATCH` terms** before querying so punctuation never raises syntax errors; match short codes/exclusions with delimiter/word-boundary logic identical to client JS and verify with negative-match tests |
 
 ## Mojo
 

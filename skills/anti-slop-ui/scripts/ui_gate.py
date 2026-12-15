@@ -74,6 +74,84 @@ BTN_OPEN_RE = re.compile(r"<(?:button|a)\b[^>]*>[\s\S]*?</(?:button|a)>", re.I)
 BTN_ARROW_END_RE = re.compile(r"(?:\u2192|&rarr;|&#8594;|->)\s*(?:</(?:span|svg)[^>]*>\s*)?</(?:button|a)>\s*$", re.I)
 DETAILS_TAG_RE = re.compile(r"<details\b", re.I)
 
+DOT_SEL_RE = re.compile(
+    r"(?:^|[^a-z0-9])(?:[a-z0-9_-]*[-_])?dot(?:[-_][a-z0-9_-]*)?(?:$|[^a-z0-9])"
+    r"|(?:^|[^a-z0-9])(?:status-dot|pulse-dot|live-dot|indicator)(?:$|[^a-z0-9_-]|[-_][a-z0-9_-]*)"
+    r"|:{1,2}(?:before|after)\b",
+    re.I,
+)
+DOT_EXEMPT_SEL_RE = re.compile(
+    r"switch|thumb|toggle|radio|checkbox|input\[type=|slider|range|knob|avatar|spinner|loader|progress|scrollbar",
+    re.I,
+)
+EMPTY_SPAN_RE = re.compile(r"<span\b([^>]*)>\s*</span>", re.I)
+DOT_CLASS_TOKEN_RE = re.compile(r"(?:^|[-_])dot(?:$|[-_])|status-dot|pulse-dot|live-dot|indicator-dot|badge-dot", re.I)
+TW_TINY_SIZE_RE = re.compile(r"^(?:w|h|size)-(?:1|1\.5|2|2\.5|3)$", re.I)
+
+PILL_RADIUS_VAL_RE = re.compile(r"\b999\d*(?:px|rem)\b|\b50%(?!\d)", re.I)
+PILL_VAR_NAME_RE = re.compile(r"var\(\s*(--[a-z0-9_-]+)", re.I)
+PILL_EXEMPT_SEL_RE = re.compile(
+    r"switch|thumb|toggle|avatar|spinner|chip|pill|radio|checkbox|slider|range|knob|segment",
+    re.I,
+)
+TW_ROUNDED_FULL_TAG_RE = re.compile(
+    r"<[A-Za-z0-9_.-]+\b[^>]*\bclass(?:Name)?\s*=\s*(?:[\"'][^\"']*\brounded-full\b[^\"']*[\"']|\{[^}]*\brounded-full\b[^}]*\})[^>]*>",
+    re.I,
+)
+
+NAMED_POPOVER_CLASSES = {
+    ".filter-popover",
+    ".actions-popover",
+    ".menu-popover",
+    ".popover-menu",
+    ".dropdown-popover",
+}
+HTML_POPOVER_TAG_RE = re.compile(r"<[A-Za-z0-9_.-]+\b([^>]*\bpopover(?:\s*=\s*[\"'][^\"']*[\"']|\b)[^>]*)>", re.I)
+
+DIALOG_BLOCK_RE = re.compile(r"<dialog\b[^>]*>[\s\S]*?</dialog\s*>", re.I)
+BANNER_OPEN_TAG_RE = re.compile(
+    r"<(div|section|aside|header|p|article|nav|span)\b([^>]*\b(?:class|className|id)\s*=\s*"
+    r"(?:[\"'][^\"']*(?:banner|cue|strip|guide|notice|callout|nudge|tutorial|coachmark|quickstart|getting-started|onboarding-bar|step-bar)[^\"']*[\"']"
+    r"|\{[^}]*(?:banner|cue|strip|guide|notice|callout|nudge|tutorial|coachmark|quickstart|getting-started|onboarding-bar|step-bar)[^}]*\})[^>]*)>",
+    re.I,
+)
+STEP_1_PREFIX_RE = re.compile(r"^\s*Step\s+1\s*(?::|-|\u2013)\s*\S", re.I)
+STEP_1_FIND_RE = re.compile(r"Step\s+1\s*(?::|-|\u2013)", re.I)
+
+
+def parse_css_px(val: str) -> float | None:
+    v = val.strip().lower().split("!")[0].strip()
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*(px|rem|em)$", v)
+    if not m:
+        return None
+    num = float(m.group(1))
+    return num if m.group(2) == "px" else num * 16.0
+
+
+def is_pill_or_circle_radius(val: str, pill_vars: set[str]) -> bool:
+    if not val:
+        return False
+    if PILL_RADIUS_VAL_RE.search(val):
+        return True
+    for vm in PILL_VAR_NAME_RE.finditer(val):
+        vname = vm.group(1).lower()
+        if vname in pill_vars or "pill" in vname or vname.endswith("-full"):
+            return True
+    return False
+
+
+def is_nonempty_text_css_content(val: str) -> bool:
+    s = val.strip()
+    m = re.match(r"^(['\"])(.*)\1$", s)
+    if not m:
+        return False
+    inner = re.sub(r"\\[0-9a-fA-F]{1,6}\s?", "", m.group(2)).strip()
+    return bool(re.search(r"[A-Za-z0-9]", inner))
+
+
+def mask_dialog_blocks(text: str) -> str:
+    return DIALOG_BLOCK_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
 
 @dataclass(slots=True)
 class Finding:
@@ -539,7 +617,7 @@ def scan_common_tokens(text: str, rel: str, starts: list[int], findings: list[Fi
             findings.append(Finding("WARN", "OPACITY_TEXT_HACK", f"{rel}:{ln}", "Low-opacity text utility often fails WCAG/APCA; use calibrated muted ink token", rel, ln))
         for m in PULSE_TEXT_TW_RE.finditer(text):
             ln = line_at(starts, m.start())
-            findings.append(Finding("WARN", "ANIMATE_PULSE_TEXT", f"{rel}:{ln}", "animate-pulse on live text; use calm state dot or skeleton geometry", rel, ln))
+            findings.append(Finding("WARN", "ANIMATE_PULSE_TEXT", f"{rel}:{ln}", "animate-pulse on live text; use calm tonal label or skeleton geometry", rel, ln))
         for m in WIDE_KICKER_TW_RE.finditer(text):
             ln = line_at(starts, m.start())
             findings.append(Finding("WARN", "UPPERCASE_WIDE_KICKER", f"{rel}:{ln}", "Over-tracked uppercase kicker; keep tracking <= 0.04em or sentence case", rel, ln))
@@ -642,9 +720,38 @@ def scan_static(target: str, design_md: str | None = None, csp_strict: bool = Fa
     abs_by_file: dict[str, list[int]] = {}
     px_offset_by_file: dict[str, int] = {}
 
+    pill_var_names: set[str] = set()
+    for _, rule in all_css_rules:
+        for prop, val, _ in rule.decls:
+            if prop.startswith("--") and PILL_RADIUS_VAL_RE.search(val):
+                pill_var_names.add(prop.lower())
+
+    html_popover_classes: set[str] = set()
+    html_popover_tw_clamped = False
+    for _, markup in markup_records:
+        for pm in HTML_POPOVER_TAG_RE.finditer(markup):
+            attrs = pm.group(1)
+            cm = re.search(r"\bclass(?:Name)?\s*=\s*[\"']([^\"']+)[\"']", attrs, re.I)
+            if cm:
+                toks = cm.group(1).split()
+                for tok in toks:
+                    html_popover_classes.add("." + tok.lower())
+                cls_low = cm.group(1).lower()
+                if re.search(r"\bmax-h-", cls_low) and re.search(r"\boverflow(?:-y)?-(?:auto|scroll)\b", cls_low):
+                    html_popover_tw_clamped = True
+
+    css_text_pseudo_classes: set[str] = set()
+    pill_css_selectors: dict[str, tuple[str, int]] = {}
+    popover_rules: dict[str, dict[str, object]] = {}
+    popover_target_classes = NAMED_POPOVER_CLASSES | html_popover_classes
+
     for rel, rule in all_css_rules:
         sel_low = rule.selector.lower()
         decls_map = {prop: val for prop, val, _ in rule.decls}
+
+        if re.search(r":{1,2}(?:before|after)\b", sel_low) and is_nonempty_text_css_content(decls_map.get("content", "")):
+            for cls_tok in re.findall(r"\.[a-z0-9_-]+", sel_low):
+                css_text_pseudo_classes.add(cls_tok)
 
         if "[hidden]" in sel_low and "display" in decls_map:
             dval = decls_map["display"].lower()
@@ -678,6 +785,60 @@ def scan_static(target: str, design_md: str | None = None, csp_strict: bool = Fa
         )
         if has_bg_clip and has_trans_text:
             findings.append(Finding("ERROR", "GRADIENT_HEADING_TEXT", f"{rel}:{rule.line}", "CSS background-clip: text with transparent text color", rel, rule.line))
+
+        # Decorative colored status dot check (4-12px circle with fill)
+        if DOT_SEL_RE.search(sel_low) and not DOT_EXEMPT_SEL_RE.search(sel_low):
+            w_px = parse_css_px(decls_map.get("width") or decls_map.get("inline-size", ""))
+            h_px = parse_css_px(decls_map.get("height") or decls_map.get("block-size", ""))
+            bg_val = (decls_map.get("background") or decls_map.get("background-color") or "").strip().lower()
+            if (
+                w_px is not None
+                and h_px is not None
+                and 4.0 <= w_px <= 12.0
+                and 4.0 <= h_px <= 12.0
+                and is_pill_or_circle_radius(decls_map.get("border-radius", ""), pill_var_names)
+                and bg_val
+                and bg_val not in ("none", "transparent", "inherit", "initial", "unset")
+            ):
+                findings.append(Finding(
+                    "WARN",
+                    "COLORED_STATUS_DOT",
+                    f"{rel}:{rule.line}",
+                    f"Decorative colored status dot in '{rule.selector}'; replace with clean typography, hairline tonal label, or purposeful SVG",
+                    rel,
+                    rule.line,
+                ))
+
+        # Pill/oval-itis selector tracking
+        if "border-radius" in decls_map and is_pill_or_circle_radius(decls_map["border-radius"], pill_var_names):
+            for sub_sel in rule.selector.split(","):
+                norm_sub = re.sub(r"\s+", " ", sub_sel.strip()).lower()
+                if norm_sub and not PILL_EXEMPT_SEL_RE.search(norm_sub):
+                    pill_css_selectors.setdefault(norm_sub, (rel, rule.line))
+
+        # Popover height/scroll clamping tracking
+        for sub_sel in rule.selector.split(","):
+            parts = re.split(r"[\s>+~]+", sub_sel.strip())
+            if not parts:
+                continue
+            subj = parts[-1].lower()
+            pkey = ""
+            if "[popover" in subj:
+                pkey = "[popover]"
+            else:
+                subj_classes = set(re.findall(r"\.[a-z0-9_-]+", subj))
+                matched_pop = sorted(subj_classes & popover_target_classes)
+                if matched_pop:
+                    pkey = matched_pop[0]
+            if pkey:
+                entry = popover_rules.setdefault(pkey, {"first": (rel, rule.line, rule.selector), "max_h": False, "scroll_y": False})
+                mh_val = (decls_map.get("max-height") or decls_map.get("max-block-size") or "").lower()
+                if mh_val and "none" not in mh_val:
+                    entry["max_h"] = True
+                ovy = decls_map.get("overflow-y", "").lower()
+                ov = decls_map.get("overflow", "").lower()
+                if any(tok in ovy for tok in ("auto", "scroll")) or any(tok in ov for tok in ("auto", "scroll")):
+                    entry["scroll_y"] = True
 
         for prop, val, ln in rule.decls:
             vlow = val.lower()
@@ -735,6 +896,21 @@ def scan_static(target: str, design_md: str | None = None, csp_strict: bool = Fa
                 if not (matched_tokens & dialog_not_open_guards):
                     findings.append(Finding("ERROR", "DIALOG_DISPLAY_LEAK", f"{rel}:{rule.line}", f"Rule '{rule.selector}' sets display:{dval} on dialog without [open] scope or :not([open]) guard", rel, rule.line))
 
+    if popover_rules:
+        any_popover_clamped = html_popover_tw_clamped or any(
+            bool(info["max_h"]) and bool(info["scroll_y"]) for info in popover_rules.values()
+        )
+        if not any_popover_clamped:
+            p_rel, p_ln, p_sel = next(iter(popover_rules.values()))["first"]  # type: ignore[misc]
+            findings.append(Finding(
+                "WARN",
+                "POPOVER_UNBOUNDED_HEIGHT",
+                f"{p_rel}:{p_ln}",
+                f"Popover rule '{p_sel}' lacks viewport max-height and overflow-y: auto; add max-height: calc(100dvh - 5.5rem); overflow-y: auto; overscroll-behavior: contain",
+                str(p_rel),
+                int(p_ln),
+            ))
+
     # Focus outline check (after scanning all rules so :focus-visible presence is known)
     for rel, rule in all_css_rules:
         sel_low = rule.selector.lower()
@@ -769,6 +945,9 @@ def scan_static(target: str, design_md: str | None = None, csp_strict: bool = Fa
             findings.append(Finding("WARN", "ABSOLUTE_COORD_CHEAT", f"{rel}:{ln}", f"Hardcoded coordinate layout ({len(abs_lines)} position:absolute rules, {px_cnt} px offsets)", rel, ln))
 
     # Markup checks + collect [hidden] classes/ids for CSS leak detection
+    tw_rounded_full_count = 0
+    tw_rounded_full_first: tuple[str, int] | None = None
+
     for rel, markup in markup_records:
         m_starts = line_index(markup)
         for hm in re.finditer(r"<([A-Za-z0-9_-]+)\b([^>]*\bhidden\b[^>]*)>", markup, re.I):
@@ -821,6 +1000,95 @@ def scan_static(target: str, design_md: str | None = None, csp_strict: bool = Fa
             for m in DETAILS_TAG_RE.finditer(markup):
                 ln = line_at(m_starts, m.start())
                 findings.append(Finding("WARN", "RAW_DETAILS_TAG", f"{rel}:{ln}", "Native <details> without custom summary marker reset", rel, ln))
+
+        for m in EMPTY_SPAN_RE.finditer(markup):
+            attrs = m.group(1)
+            cm = re.search(r"\bclass(?:Name)?\s*=\s*[\"']([^\"']+)[\"']", attrs, re.I)
+            if not cm:
+                continue
+            cls_tokens = [c.lower() for c in cm.group(1).split()]
+            if any(DOT_EXEMPT_SEL_RE.search(t) for t in cls_tokens):
+                continue
+            if any(("." + t) in css_text_pseudo_classes for t in cls_tokens):
+                continue
+            has_dot_cls = any(DOT_CLASS_TOKEN_RE.search(t) for t in cls_tokens)
+            has_tw_dot = (
+                "rounded-full" in cls_tokens
+                and any(TW_TINY_SIZE_RE.match(t) for t in cls_tokens)
+                and any(t.startswith("bg-") and t != "bg-transparent" for t in cls_tokens)
+            )
+            if has_dot_cls or has_tw_dot:
+                ln = line_at(m_starts, m.start())
+                findings.append(Finding(
+                    "WARN",
+                    "COLORED_STATUS_DOT",
+                    f"{rel}:{ln}",
+                    "Empty decorative status dot span; replace with clean typography, hairline tonal label, or purposeful SVG",
+                    rel,
+                    ln,
+                ))
+
+        for m in TW_ROUNDED_FULL_TAG_RE.finditer(markup):
+            tag_txt = m.group(0)
+            if PILL_EXEMPT_SEL_RE.search(tag_txt):
+                continue
+            if tag_txt.lower().startswith("<img") and re.search(r"avatar|profile|user|photo|portrait", tag_txt, re.I):
+                continue
+            tw_rounded_full_count += 1
+            if tw_rounded_full_first is None:
+                tw_rounded_full_first = (rel, line_at(m_starts, m.start()))
+
+    if len(pill_css_selectors) >= 8:
+        p_rel, p_ln = next(iter(pill_css_selectors.values()))
+        findings.append(Finding(
+            "WARN",
+            "EXCESSIVE_PILL_RADIUS",
+            f"{p_rel}:{p_ln}",
+            f"{len(pill_css_selectors)} non-exempt CSS selectors use pill/oval border-radius; reserve full pills for compact chips/toggles and use 6-10px soft-rect radii for buttons and badges",
+            p_rel,
+            p_ln,
+        ))
+    elif tw_rounded_full_count >= 10 and tw_rounded_full_first is not None:
+        p_rel, p_ln = tw_rounded_full_first
+        findings.append(Finding(
+            "WARN",
+            "EXCESSIVE_PILL_RADIUS",
+            f"{p_rel}:{p_ln}",
+            f"{tw_rounded_full_count} non-exempt elements use Tailwind rounded-full; reserve full pills for compact chips/toggles and use 6-10px soft-rect radii for buttons and badges",
+            p_rel,
+            p_ln,
+        ))
+
+    # Nanny 'Step 1:' top banner check (outside <dialog> onboarding wizards)
+    nanny_sources: list[tuple[str, str]] = list(markup_records) + [
+        (rel, ctext) for rel, ext, ctext in clean_texts if ext in (".js", ".ts")
+    ]
+    for rel, src in nanny_sources:
+        masked = mask_dialog_blocks(src)
+        s_starts = line_index(masked)
+        seen_step_offsets: set[int] = set()
+        for m in BANNER_OPEN_TAG_RE.finditer(masked):
+            tag = m.group(1)
+            tail = masked[m.end() : m.end() + 360]
+            close_m = re.search(rf"</{tag}\s*>", tail, re.I)
+            inner = tail[: close_m.start()] if close_m else tail
+            plain = re.sub(r"<svg\b[\s\S]*?</svg>", " ", inner, flags=re.I)
+            plain = re.sub(r"<[^>]+>", " ", plain)
+            if STEP_1_PREFIX_RE.match(plain):
+                sm = STEP_1_FIND_RE.search(inner)
+                abs_off = m.end() + (sm.start() if sm else 0)
+                if abs_off in seen_step_offsets:
+                    continue
+                seen_step_offsets.add(abs_off)
+                ln = line_at(s_starts, m.start())
+                findings.append(Finding(
+                    "WARN",
+                    "NANNY_STEP_BANNER",
+                    f"{rel}:{ln}",
+                    "Top-level 'Step 1' nanny banner outside <dialog> wizard; guide flow through layout hierarchy and quiet inline cues",
+                    rel,
+                    ln,
+                ))
 
     # [hidden] CSS display leak check
     if all_css_rules and not has_hidden_important:
@@ -878,6 +1146,7 @@ DOM_AUDIT_JS = r"""(args) => {
     wideProse: [],
     smallTargets: [],
     iosZoomInputs: [],
+    unspannedEmptyStates: [],
     absRatio: 0,
     absCount: 0,
     flowCount: 0,
@@ -1240,6 +1509,42 @@ DOM_AUDIT_JS = r"""(args) => {
     }
   }
 
+  // 7. Multi-column grid empty states must span full grid width (grid-column: 1 / -1)
+  for (const el of document.querySelectorAll(".empty-state, [data-empty-state]")) {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") continue;
+    if (effectiveOpacity(el) < 0.05) continue;
+    if (el.closest("[hidden]") || el.closest("dialog:not([open])")) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const parent = el.parentElement;
+    if (!parent) continue;
+    const pcs = getComputedStyle(parent);
+    if (pcs.display !== "grid" && pcs.display !== "inline-grid") continue;
+    const cols = (pcs.gridTemplateColumns || "")
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t && t !== "none" && !t.startsWith("["));
+    if (cols.length < 2) continue;
+    const pr = parent.getBoundingClientRect();
+    const spansFull =
+      cs.gridColumnEnd === "-1" ||
+      /^span\s+\d+/.test(cs.gridColumnStart || "") ||
+      /^span\s+\d+/.test(cs.gridColumnEnd || "");
+    const elCenter = 0.5 * (r.left + r.right);
+    const parCenter = 0.5 * (pr.left + pr.right);
+    const isCentered = Math.abs(elCenter - parCenter) <= Math.max(16, pr.width * 0.05);
+    if (pr.width > 0 && r.width < pr.width * 0.6 && !(spansFull && isCentered) && results.unspannedEmptyStates.length < 6) {
+      const idPart = el.id ? "#" + el.id : "";
+      const clsPart = typeof el.className === "string" && el.className.trim()
+        ? "." + el.className.trim().split(/\s+/)[0]
+        : "";
+      results.unspannedEmptyStates.push(
+        `${el.tagName.toLowerCase()}${idPart}${clsPart} width ${Math.round(r.width)}px in ${cols.length}-col grid (${Math.round(pr.width)}px); add grid-column: 1 / -1`
+      );
+    }
+  }
+
   results.absRatio = results.flowCount > 0 ? results.absCount / results.flowCount : 0;
   return results;
 }"""
@@ -1447,6 +1752,8 @@ def run_browser_checks(
                         findings.append(Finding("WARN", "TOUCH_TARGET_SMALL", loc_str, st, sarif_uri, 1))
                     for iz in data["iosZoomInputs"][:6]:
                         findings.append(Finding("ERROR", "IOS_INPUT_ZOOM_TRAP", loc_str, iz, sarif_uri, 1))
+                    for ue in data["unspannedEmptyStates"][:6]:
+                        findings.append(Finding("WARN", "GRID_EMPTY_STATE_UNSPANNED", loc_str, ue, sarif_uri, 1))
                     if data["absRatio"] > max_abs_ratio:
                         findings.append(Finding(
                             "WARN",

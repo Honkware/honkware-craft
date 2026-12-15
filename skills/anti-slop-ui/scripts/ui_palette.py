@@ -6,7 +6,7 @@ Zero third-party dependencies (Python 3.12 stdlib only).
 Modes:
   generate:
     python3 ui_palette.py generate --hue 250 [--accent-hue 168]
-      [--register {technical,editorial,warm,swiss,atmospheric}]
+      [--register {technical,editorial,warm,swiss,atmospheric,daylight}]
       [--mode {dark,light,both}] [--format {css,design-md,json}]
 
   audit:
@@ -88,6 +88,19 @@ REGISTERS: dict[str, dict[str, object]] = {
         "font_display": '"Space Grotesk", system-ui, sans-serif',
         "font_sans": '"Inter", system-ui, sans-serif',
         "font_mono": 'ui-monospace, "JetBrains Mono", monospace',
+    },
+    "daylight": {
+        "c_dark": 0.006,
+        "c_light": 0.006,
+        "l_dark": 0.160,
+        "l_light": 0.986,
+        "accent_c": 0.115,
+        "accent_offset": 60.0,
+        "radius_sm": "6px",
+        "radius_md": "10px",
+        "font_display": '"Inter", "Hiragino Sans", system-ui, -apple-system, sans-serif',
+        "font_sans": '"Inter", "Hiragino Sans", system-ui, -apple-system, sans-serif',
+        "font_mono": 'ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace',
     },
 }
 
@@ -685,7 +698,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = REGISTERS[args.register]
     acc_h = args.accent_hue if args.accent_hue is not None else (args.hue + float(cfg["accent_offset"])) % 360.0
-    modes = ["light", "dark"] if args.mode == "both" and args.register in ("editorial", "warm", "swiss") else (
+    modes = ["light", "dark"] if args.mode == "both" and args.register in ("editorial", "warm", "swiss", "daylight") else (
         ["dark", "light"] if args.mode == "both" else [args.mode]
     )
     palettes = [synthesize_mode_palette(args.hue, acc_h, args.register, m) for m in modes]

@@ -85,7 +85,8 @@ python3 "<SKILL_DIR>/scripts/forensic_audit.py" --repo "<REPO_PATH>" [--strict] 
 
 1. Run `forensic_audit.py --repo . --strict` (`--skip-git` before initial commit; `--strict-craft` on greenfield builds), fix every error and warning until exit `0`, and delete `/tmp/commit_schedule.json` if Backfill Mode created one.
 2. Verify proportionality: no naive hot-path priors (`O(n^2)` scans, N+1 I/O, single-impl traits/ABCs, swallowed errors) and no over-engineered ceremony (`>= 4` tiny single-caller private helpers where 15 inline lines read cleanly).
-3. Check comment asymmetry: zero narration on self-evident code; sharp 1-3 line invariant, layout, safety, or formula notes where non-obvious.
-4. Confirm tests exercise real behaviors and reference-oracle parity vectors, fail when the invariant breaks, and pass cleanly from repo root.
-5. When touching `README.md`, confirm every command, flag, and capability matches live code and no verification-log dumps, crate tables, or unasked single-machine benchmark tables leaked onto the front page.
-6. On backfilled histories, confirm core types/primitives landed before adapters and CI, hub files grew incrementally, and 10-20% of sampled commits pass build/type checks.
+3. Verify boundary, query, and ingest invariants (`references/sota-synthesis.md`, `references/language-idioms.md`): `< 200ms` cached responses with guarded background fan-out behind reverse proxies, word-boundary client/server filter parity, DDL-verified SQL / guarded additive SQLite migrations / sanitized FTS5 `MATCH`, and native document extraction (`pdftotext`, `isCleanHumanText`) with stripped internal/binary API keys.
+4. Check comment asymmetry: zero narration on self-evident code; sharp 1-3 line invariant, layout, safety, or formula notes where non-obvious.
+5. Confirm tests exercise real behaviors and reference-oracle parity vectors, fail when the invariant breaks, and pass cleanly from repo root.
+6. When touching `README.md`, confirm every command, flag, and capability matches live code and no verification-log dumps, crate tables, or unasked single-machine benchmark tables leaked onto the front page.
+7. On backfilled histories, confirm core types/primitives landed before adapters and CI, hub files grew incrementally, and 10-20% of sampled commits pass build/type checks.
