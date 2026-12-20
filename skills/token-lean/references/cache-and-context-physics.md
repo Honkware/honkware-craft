@@ -79,5 +79,5 @@ When approaching ~40 turns or crossing between independent milestones:
 
 1. Run `python3 "<SKILL_DIR>/scripts/context_profiler.py" --transcript "<session.jsonl>"` if diagnosing high burn.
 2. Verify current changes pass targeted tests and leave no half-applied edits.
-3. Write a compact handoff note (15 lines max): goal, modified files with changed symbol names, non-negotiable `MUST` / `MUST NOT` invariants in a table so compaction preserves them, remaining steps, and exact verification command.
+3. Write a compact handoff note (15 lines max for pure code tasks; for multi-PR rollout or ops sessions, use four terse blocks: live revisions/SHAs, non-negotiable `MUST` / `MUST NOT` invariants in a table, known CLI/env traps such as GraphQL 403 fallbacks, and exact `file:line` next edits with verification commands).
 4. Start a fresh session with that handoff note so $P_1$ resets near zero.

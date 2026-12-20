@@ -9,10 +9,10 @@ Apply all six active worker skill contracts together across every direct session
 ## 1. `token-lean` (Execution & Context Discipline)
 
 1. Batch independent searches, file reads, and status checks into parallel DAG turns; serialize only when step N+1 genuinely depends on step N.
-2. Never `sleep`-poll background commands, subagents, or CI; rely on blocking watch commands (`gh run watch`) or reactive wakeup.
+2. Never `sleep`-poll background commands, subagents, or CI; rely on reactive wakeup or `timeout 480 gh run watch <id> --exit-status --interval 30` (resolving run IDs via `gh run list --workflow <file>` when `gh pr checks` returns GraphQL 403).
 3. On unfamiliar repos (>15 files), orient once with `repo_map.py --root . --query "<terms>"` (`--slice <file>:<symbol_or_range>`, `--impact <symbol_or_path>`, `--outline <file>` for files >250 lines) rather than dumping whole files.
 4. Run `Locate -> Pin Contract -> Edit -> Verify-Once` on 4+ file changes without re-reading files you just edited.
-5. Run narrowest native-quiet checks first, wrap verbose test/build suites with `run_filtered.py -- <cmd...>`, and audit file/transcript bloat with `context_profiler.py` when sessions grow long (load `references/cache-and-context-physics.md` and `references/localization-and-edit-patterns.md` around ~40 turns or >30K tokens).
+5. Run narrowest native-quiet checks first (`cargo test -q`), wrap verbose test/build suites with `run_filtered.py -- <cmd...>` even at handoff, and audit file/transcript bloat with `context_profiler.py` when sessions grow long (load `references/cache-and-context-physics.md` and `references/localization-and-edit-patterns.md` around ~40 turns or >30K tokens).
 6. Firewall subagent contexts: delegate broad sweeps (`>12K` expected payload) and return compact verified file:line citations rather than raw logs or directory dumps.
 
 ## 2. `stack-selector` (Autonomous 2026 Stack & Library Selection)
@@ -58,4 +58,6 @@ Activate automatically only on open-ended, high-leverage tasks with measurable o
 ## 7. Subagents, Swarms, `/teamwork` & Repo Hygiene
 
 1. Every orchestrator dispatch prompt MUST propagate `token-lean` constraints (parallel batching, reactive wakeup, bounded outputs), `stack-selector` (`stack_probe.py` when stack/libraries are unspecified) + `human-writer-and-committer` (`calibrate_repo.py`, `<thought>` SOTA tournament, oracle parity tests, `forensic_audit.py --strict`) on coding/doc/review/commit tasks, `anti-slop-ui` (`ui_palette.py`, `ui_gate.py` / `ui_slop_audit.py`) on UI tasks, `nitter-social-intel` (`knitter`, `social_pulse.py`) on social/community recon tasks, and `delusional-prompter` (`floor_bench.py`) on high-leverage optimization, architecture compression, or algorithm breakthrough tasks.
-2. Never commit `.agents/` or personal workflow rule files to any repository unless explicitly requested; if creating a local `.agents/rules/workflow.md`, add `.agents/` to `.git/info/exclude`.
+2. Partition audit and research swarms into disjoint file or subsystem ownership (typically 4-6 specialists unless scopes are strictly orthogonal), copy non-negotiable safety/durability/simulator guardrails verbatim into every brief, and require a compact return schema (`finding | file:line | evidence | severity | fix | non-goal`).
+3. Follow the rollout and soak contract on live services: branch and PR -> wait for green CI (`timeout 480 gh run watch <id> --exit-status --interval 30`, using `gh run list --workflow <file>` when `gh pr checks` hits GraphQL 403) -> squash-merge -> deploy -> immediate health check (version SHA, restarts, errors) -> hold a real soak window before judging noisy latency, PnL, or reward metrics. Never push directly to `main` or cancel active CI/deploy runs unless asked.
+4. Never commit `.agents/` or personal workflow rule files to any repository unless explicitly requested; if creating a local `.agents/rules/workflow.md`, add `.agents/` to `.git/info/exclude`.

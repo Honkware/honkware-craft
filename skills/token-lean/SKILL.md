@@ -20,8 +20,8 @@ Here $P_t^{\text{cached}}$ is the byte-identical prefix served from the KV cache
 | FlowPlan (>=4 files / shared contract) | Run `--impact` + parallel `--slice` reads, lock exact signatures and file ownership in a 5-10 line plan, apply edits in parallel, and do not re-read edited files or re-run `git diff` repeatedly. |
 | Cheapest-first verifier ladder | (1) Fast static/type check (`cargo check -q`, `tsc --noEmit`, `ruff check --quiet`), (2) targeted test (`pytest -q -x <file>`, `cargo test -q <filter>`), (3) full suite once at handoff via `run_filtered.py`. |
 | Subagent context firewall | Delegate exploration to a read-only subagent when expected exploration $E > 12\text{K}$ tokens and remaining parent turns $R \ge 4$, returning `file:Lstart-Lend` citations and verbatim signatures. Keep 1-2 file lookups inline. |
-| Reactive wakeup (zero polling) | Never run `sleep` loops or repeated status polls (`manage_task status`). Use blocking watch commands (`gh run watch`) or stop calling tools so reactive wakeup resumes on completion. |
-| Prefix stability and anti-rot | Keep system text, tool schemas, and early turns immutable. Avoid mid-session model switches or eager unused MCP tools. At ~40-50 turns or task boundaries, write a <=15-line handoff and start fresh. |
+| Reactive wakeup (zero polling) | Never run `sleep` loops or repeated status polls (`manage_task status`). For GitHub Actions, run `timeout 480 gh run watch <id> --exit-status --interval 30` (re-arm once if a deploy exceeds shell timeouts). When fine-grained or app tokens return GraphQL 403 on `gh pr checks`, resolve the run ID via `gh run list --workflow <file> --limit 5 --json databaseId,status,conclusion,headBranch` and inspect with `gh run view <id>`. |
+| Prefix stability and anti-rot | Keep system text, tool schemas, and early turns immutable. Avoid mid-session model switches or eager unused MCP tools. At ~40-50 turns or task boundaries, write a `<=15`-line handoff (or a compact 4-block table for multi-PR ops sessions) and start fresh. |
 
 ## Bundled native tools (`0` source tokens read; compiled once to `/tmp`)
 
@@ -63,7 +63,7 @@ python3 "<SKILL_DIR>/scripts/context_profiler.py" --transcript "<session.jsonl>"
 |---|---|
 | `pytest` | `pytest -q --tb=short -x <path>` |
 | `vitest` / `jest` | `npx vitest run --reporter=minimal <file>` or `npx jest --silent <file>` |
-| `cargo` | `cargo check -q`, then `cargo test -q -p <crate> <filter>` |
+| `cargo` | `cargo check -q`, `cargo test -q -p <crate> <filter>`, or `run_filtered.py -- cargo test -p <crate> --lib` at handoff |
 | `go` | `go test -run <Regex> ./pkg/...` (skip `-v` unless debugging) |
 | `rg` | `rg -l <pat>` (files only) or `rg -n --max-count 5 <pat>` |
 | `git` | `git diff --stat` then `git diff -U2 -- <file>`; `git log -n 10 --oneline` |
