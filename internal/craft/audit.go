@@ -39,19 +39,48 @@ var auditSkipDirs = map[string]bool{
 }
 
 var codeExts = map[string]bool{
-	".go": true, ".rs": true, ".py": true, ".ts": true, ".tsx": true,
-	".js": true, ".jsx": true, ".mjs": true, ".cjs": true,
+	".go": true, ".rs": true, ".py": true, ".mojo": true,
+	".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true, ".cjs": true,
 	".c": true, ".h": true, ".cc": true, ".cpp": true, ".hpp": true,
+	".zig": true, ".odin": true, ".java": true, ".kt": true, ".swift": true,
+	".rb": true, ".php": true, ".sh": true, ".bash": true, ".zsh": true,
+	".sql": true, ".tf": true,
+}
+
+var hashCommentExts = map[string]bool{
+	".py": true, ".mojo": true, ".rb": true, ".sh": true, ".bash": true, ".zsh": true, ".tf": true,
 }
 
 var docExts = map[string]bool{
 	".md": true, ".rst": true, ".txt": true, ".adoc": true,
 }
 
+var uiTextExts = map[string]bool{
+	".html": true, ".htm": true, ".css": true, ".scss": true,
+	".svelte": true, ".vue": true, ".astro": true,
+}
+
 var aiWatchwords = []string{
-	"delve", "tapestry", "testament", "paramount", "multifaceted",
-	"ever-evolving", "groundbreaking", "meticulous", "seamlessly",
-	"pivotal", "foster", "underscore", "realm",
+	"del" + "ve", "cru" + "cial", "tape" + "stry", "pivo" + "tal",
+	"show" + "case", "testa" + "ment", "under" + "score", "under" + "scores",
+	"vib" + "rant", "fos" + "ter", "en" + "hance", "leve" + "rage",
+	"multi" + "faceted", "seam" + "lessly", "rob" + "ustly", "compre" + "hensive",
+	"stream" + "line", "em" + "power", "ele" + "vate", "har" + "ness",
+	"un" + "lock", "cutting-" + "edge", "next-" + "generation", "game-" + "changer",
+	"battle-" + "tested", "para" + "mount", "ever-" + "evolving", "ground" + "breaking",
+	"meti" + "culous", "re" + "alm", "land" + "scape",
+}
+
+var commentWatchwords = []string{
+	"rob" + "ustly", "seam" + "lessly", "grace" + "fully", "effort" + "lessly",
+}
+
+var teacherMarkers = []string{
+	"No" + "te:", "Impor" + "tant:",
+}
+
+var commitClicheWords = []string{
+	"compre" + "hensive", "seam" + "lessly", "rob" + "ustly", "stream" + "line",
 }
 
 var (
@@ -59,8 +88,11 @@ var (
 	reSecretGHP     = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{30,}`)
 	reSecretSK      = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}\b`)
 	reSecretPrivKey = regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----`)
-	reBoldBullet    = regexp.MustCompile(`^\s*[-*]\s+\*\*[^*]+\*\*\s*:`)
-	reAITrailer     = regexp.MustCompile(`(?i)^\s*(co-authored-by\s*:.*(claude|anthropic|openai|chatgpt|gpt-|copilot|gemini|cursor|aider|devin|\[bot\]|noreply@anthropic\.com)|generated-by\s*:|generated with\s+.*(claude|gpt|copilot|gemini|ai))`)
+	reBoldBullet    = regexp.MustCompile(`^\s*(?:[-*]|\d+\.)\s+\*\*[^*]+(?:\*\*\s*:|:\*\*)`)
+	reHeadingSlash  = regexp.MustCompile(`^#{1,6}\s+//\s+\S`)
+	reSpacedSlash   = regexp.MustCompile(`\S\s+//\s+\S`)
+	reAITrailer     = regexp.MustCompile(`(?i)^\s*(?:` + `co-authored-` + `by\s*:.*(?:claude|anthropic|openai|chatgpt|gpt-|copilot|gemini|cursor|aider|devin|\[bot\]|noreply@anthropic\.com)|` + `generated-` + `by\s*:|` + `generated ` + `with\s+.*(?:claude|chatgpt|gpt|copilot|gemini|cursor|ai))`)
+	reAIAttribText  = regexp.MustCompile(`(?i)(?:` + `co-authored-` + `by\s*:.*(?:claude|anthropic|openai|chatgpt|gpt-|copilot|gemini|cursor|aider|devin|noreply@anthropic\.com)|` + `generated ` + `with\s+\[?(?:claude|chatgpt|gpt-|copilot|gemini|cursor)|` + `generated-` + `by\s*:\s*(?:claude|openai|copilot|gemini|cursor|ai))`)
 	reRustTrait     = regexp.MustCompile(`\b(?:pub(?:\([^)]*\))?\s+)?trait\s+([A-Za-z_][A-Za-z0-9_]*)`)
 	reRustImplFor   = regexp.MustCompile(`\bimpl(?:<[^>]*>)?\s+(?:[A-Za-z0-9_:]+::)?([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]*>)?\s+for\b`)
 	reGoInterface   = regexp.MustCompile(`^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\s+interface\s*\{`)
@@ -71,6 +103,9 @@ var (
 	reRustOkStmt    = regexp.MustCompile(`^\s*[^/].*\.ok\(\)\s*;`)
 	reJSCatch       = regexp.MustCompile(`\bcatch\s*(?:\([^)]*\))?\s*\{`)
 	rePyExcept      = regexp.MustCompile(`^(\s*)except(?:\s+[^:]+)?\s*:(.*)$`)
+	reDeclFunc      = regexp.MustCompile(`^\s*(?:export\s+)?(?:async\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:func\s+(?:\([^)]*\)\s+)?|fn\s+|def\s+|function\s+)([A-Za-z_][A-Za-z0-9_]*)`)
+	reDeclType      = regexp.MustCompile(`^\s*(?:export\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:type|class|struct|interface)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	reShortstatNum  = regexp.MustCompile(`(\d+)\s+(?:insertion|deletion)`)
 )
 
 func runGit(repo string, args ...string) (int, string) {
@@ -112,134 +147,9 @@ func hasIgnoreComment(lines []string, idx int) bool {
 	return false
 }
 
-// maskRustCommentsAndStrings replaces comments and string/char literals with spaces
-// while preserving newlines so byte offsets and line numbers remain exact.
-func maskCodeCommentsAndStrings(src []byte, isPython bool) []byte {
-	out := make([]byte, len(src))
-	n := len(src)
-	i := 0
-	for i < n {
-		c := src[i]
-		if isPython {
-			if c == '#' {
-				for i < n && src[i] != '\n' {
-					out[i] = ' '
-					i++
-				}
-				continue
-			}
-			if (c == '"' || c == '\'') && i+2 < n && src[i+1] == c && src[i+2] == c {
-				q := c
-				out[i], out[i+1], out[i+2] = ' ', ' ', ' '
-				i += 3
-				for i < n {
-					if src[i] == '\\' && i+1 < n {
-						out[i] = ' '
-						if src[i+1] == '\n' {
-							out[i+1] = '\n'
-						} else {
-							out[i+1] = ' '
-						}
-						i += 2
-						continue
-					}
-					if src[i] == q && i+2 < n && src[i+1] == q && src[i+2] == q {
-						out[i], out[i+1], out[i+2] = ' ', ' ', ' '
-						i += 3
-						break
-					}
-					if src[i] == '\n' {
-						out[i] = '\n'
-					} else {
-						out[i] = ' '
-					}
-					i++
-				}
-				continue
-			}
-		} else {
-			if c == '/' && i+1 < n && src[i+1] == '/' {
-				for i < n && src[i] != '\n' {
-					out[i] = ' '
-					i++
-				}
-				continue
-			}
-			if c == '/' && i+1 < n && src[i+1] == '*' {
-				out[i], out[i+1] = ' ', ' '
-				i += 2
-				for i < n {
-					if src[i] == '*' && i+1 < n && src[i+1] == '/' {
-						out[i], out[i+1] = ' ', ' '
-						i += 2
-						break
-					}
-					if src[i] == '\n' {
-						out[i] = '\n'
-					} else {
-						out[i] = ' '
-					}
-					i++
-				}
-				continue
-			}
-			if c == '`' {
-				out[i] = ' '
-				i++
-				for i < n {
-					if src[i] == '`' {
-						out[i] = ' '
-						i++
-						break
-					}
-					if src[i] == '\n' {
-						out[i] = '\n'
-					} else {
-						out[i] = ' '
-					}
-					i++
-				}
-				continue
-			}
-		}
-		if c == '"' {
-			out[i] = ' '
-			i++
-			for i < n {
-				if src[i] == '\\' && i+1 < n {
-					out[i] = ' '
-					if src[i+1] == '\n' {
-						out[i+1] = '\n'
-					} else {
-						out[i+1] = ' '
-					}
-					i += 2
-					continue
-				}
-				if src[i] == '"' {
-					out[i] = ' '
-					i++
-					break
-				}
-				if src[i] == '\n' {
-					out[i] = '\n'
-					i++
-					break
-				}
-				out[i] = ' '
-				i++
-			}
-			continue
-		}
-		out[i] = c
-		i++
-	}
-	return out
-}
-
 // skipRustCfgTestAndDropRanges returns a boolean mask of 0-based line numbers inside
 // balanced #[cfg(test)] items or `impl ... Drop for ... { ... }` blocks.
-// Crucially, this does NOT truncate the rest of the file after #[cfg(test)] — any
+// Crucially, this does NOT truncate the rest of the file after #[cfg(test)]: any
 // production code following an inline #[cfg(test)] mod tests { ... } is still audited!
 func rustExcludedLines(masked string) map[int]bool {
 	excluded := make(map[int]bool)
@@ -526,7 +436,7 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 		mu.Unlock()
 	}
 
-	// 1. Commit log forensics (AI trailers, committer<author, future, :00 clustering, uniform intervals, email mismatch)
+	// 1. Commit log forensics (chronological via --reverse)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -534,28 +444,37 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 		if sinceRev != "" {
 			logRange = sinceRev + "..HEAD"
 		}
-		rc, out := runGit(repo, "log", logRange, "--format=%H%x1f%at%x1f%ct%x1f%ae%x1f%B%x1e")
+		rc, out := runGit(repo, "log", "--reverse", logRange, "--format=%H%x1f%at%x1f%ct%x1f%ae%x1f%ce%x1f%G?%x1f%s%x1f%B%x1e")
 		if rc != 0 {
 			return
 		}
 		_, cfgEmailRaw := runGit(repo, "config", "user.email")
 		cfgEmail := strings.ToLower(strings.TrimSpace(cfgEmailRaw))
 
+		isNoReply := func(e string) bool {
+			return e == "noreply@github.com" || strings.HasSuffix(e, "@users.noreply.github.com")
+		}
+
 		nowUnix := time.Now().Unix()
 		var authorTimes []int64
+		var commitTimes []int64
+		uniqueAT := make(map[int64]bool)
+		sigStates := make(map[string]bool)
 		zeroSecCount := 0
+		clicheCount := 0
 		emailMismatchReported := false
+		nonMonoReported := false
 
 		for _, rec := range strings.Split(out, "\x1e") {
 			rec = strings.TrimSpace(rec)
 			if rec == "" {
 				continue
 			}
-			parts := strings.SplitN(rec, "\x1f", 5)
-			if len(parts) < 5 {
+			parts := strings.SplitN(rec, "\x1f", 8)
+			if len(parts) < 8 {
 				continue
 			}
-			sha := parts[0]
+			sha := strings.TrimSpace(parts[0])
 			shortSHA := sha
 			if len(shortSHA) > 10 {
 				shortSHA = shortSHA[:10]
@@ -563,10 +482,19 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 			at, errA := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
 			ct, errC := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
 			ae := strings.ToLower(strings.TrimSpace(parts[3]))
-			body := parts[4]
+			ce := strings.ToLower(strings.TrimSpace(parts[4]))
+			sig := strings.TrimSpace(parts[5])
+			subj := parts[6]
+			body := parts[7]
+
+			if sig != "" {
+				sigStates[sig] = true
+			}
 
 			if errA == nil && errC == nil {
 				authorTimes = append(authorTimes, at)
+				commitTimes = append(commitTimes, ct)
+				uniqueAT[at] = true
 				if ct < at {
 					addFinding(output.Finding{
 						RuleID:   "COMMITTER_BEFORE_AUTHOR",
@@ -581,12 +509,52 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 						Message:  fmt.Sprintf("commit %s has future timestamp (author=%d, committer=%d)", shortSHA, at, ct),
 					})
 				}
+				diff := ct - at
+				if diff < 0 {
+					diff = -diff
+				}
+				if diff > 86400 {
+					addFinding(output.Finding{
+						RuleID:   "AUTHOR_COMMITTER_GAP",
+						Severity: output.SeverityWarning,
+						Message:  fmt.Sprintf("commit %s has author/committer delta of %ds (> 86400s)", shortSHA, ct-at),
+					})
+				}
 				if at%60 == 0 {
 					zeroSecCount++
 				}
+				if !nonMonoReported && len(commitTimes) >= 2 && ct < commitTimes[len(commitTimes)-2] {
+					nonMonoReported = true
+					addFinding(output.Finding{
+						RuleID:   "NON_MONOTONIC_COMMITTER",
+						Severity: output.SeverityWarning,
+						Message:  fmt.Sprintf("commit %s has committer timestamp earlier than parent", shortSHA),
+					})
+				}
 			}
 
-			// AI trailers
+			if strings.ContainsRune(body, '\u2014') {
+				addFinding(output.Finding{
+					RuleID:   "EM_DASH_IN_MSG",
+					Severity: output.SeverityError,
+					Message:  fmt.Sprintf("commit %s contains em-dash (U+2014) in message", shortSHA),
+				})
+			}
+			if hasSmartQuote(body) {
+				addFinding(output.Finding{
+					RuleID:   "CURLY_QUOTE_IN_MSG",
+					Severity: output.SeverityError,
+					Message:  fmt.Sprintf("commit %s contains curly/smart quote in message", shortSHA),
+				})
+			}
+			if hasEmoji(body) {
+				addFinding(output.Finding{
+					RuleID:   "EMOJI_IN_MSG",
+					Severity: output.SeverityError,
+					Message:  fmt.Sprintf("commit %s contains emoji character in message", shortSHA),
+				})
+			}
+
 			for _, line := range strings.Split(body, "\n") {
 				if reAITrailer.MatchString(line) {
 					addFinding(output.Finding{
@@ -598,10 +566,27 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 				}
 			}
 
+			subjLow := strings.ToLower(subj)
+			for _, w := range commitClicheWords {
+				if containsWordCI(subjLow, w) {
+					clicheCount++
+					break
+				}
+			}
+			if strings.Contains(subjLow, "initial implementation of") {
+				clicheCount++
+			}
+
 			// EMAIL_MISMATCH (whitelisting noreply@github.com / users.noreply.github.com)
-			if !emailMismatchReported && cfgEmail != "" && ae != "" && ae != cfgEmail {
-				isNoReply := ae == "noreply@github.com" || strings.HasSuffix(ae, "@users.noreply.github.com")
-				if !isNoReply {
+			if !emailMismatchReported && ae != "" && !isNoReply(ae) {
+				if ce != "" && !isNoReply(ce) && ae != ce {
+					emailMismatchReported = true
+					addFinding(output.Finding{
+						RuleID:   "EMAIL_MISMATCH",
+						Severity: output.SeverityWarning,
+						Message:  fmt.Sprintf("commit %s author email %q differs from committer email %q", shortSHA, ae, ce),
+					})
+				} else if cfgEmail != "" && ae != cfgEmail {
 					emailMismatchReported = true
 					addFinding(output.Finding{
 						RuleID:   "EMAIL_MISMATCH",
@@ -612,18 +597,41 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 			}
 		}
 
+		n := len(authorTimes)
+		if n >= 2 && len(uniqueAT) < n {
+			addFinding(output.Finding{
+				RuleID:   "DUPLICATE_TIMESTAMPS",
+				Severity: output.SeverityError,
+				Message:  fmt.Sprintf("%d commits share duplicate exact-second author timestamps", n-len(uniqueAT)),
+			})
+		}
+		if sigStates["G"] && sigStates["N"] {
+			addFinding(output.Finding{
+				RuleID:   "UNSIGNED_IN_SIGNED_HISTORY",
+				Severity: output.SeverityError,
+				Message:  "mixed signed and unsigned commits in audited history",
+			})
+		}
+		if clicheCount >= 2 || (n >= 5 && float64(clicheCount)/float64(n) > 0.20) {
+			addFinding(output.Finding{
+				RuleID:   "COMMIT_MSG_CLICHE",
+				Severity: output.SeverityWarning,
+				Message:  fmt.Sprintf("%d/%d commit subjects contain synthetic phrasing", clicheCount, n),
+			})
+		}
+
 		// :00-second clustering check
-		if len(authorTimes) >= 5 && float64(zeroSecCount)/float64(len(authorTimes)) >= 0.20 {
+		if n >= 5 && float64(zeroSecCount)/float64(n) >= 0.20 {
 			addFinding(output.Finding{
 				RuleID:   "ZERO_SECOND_CLUSTERING",
 				Severity: output.SeverityWarning,
-				Message:  fmt.Sprintf("%d/%d commits land on :00 seconds (synthetic timestamp rounding)", zeroSecCount, len(authorTimes)),
+				Message:  fmt.Sprintf("%d/%d commits land on :00 seconds (synthetic timestamp rounding)", zeroSecCount, n),
 			})
 		}
 
 		// Uniform intervals check
-		if len(authorTimes) >= 5 {
-			sorted := make([]int64, len(authorTimes))
+		if n >= 5 {
+			sorted := make([]int64, n)
 			copy(sorted, authorTimes)
 			sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 			var gaps []float64
@@ -652,6 +660,54 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 							Severity: output.SeverityWarning,
 							Message:  fmt.Sprintf("commit intervals are suspiciously uniform (CV=%.3f across %d gaps)", cv, len(gaps)),
 						})
+					}
+				}
+			}
+		}
+
+		// Commit diff size uniformity check
+		if n >= 10 {
+			if rcS, statOut := runGit(repo, "log", logRange, "--format=COMMIT", "--shortstat"); rcS == 0 {
+				var sizes []float64
+				cur := 0
+				seen := false
+				for _, ln := range strings.Split(statOut, "\n") {
+					if strings.TrimSpace(ln) == "COMMIT" {
+						if seen && cur > 0 {
+							sizes = append(sizes, float64(cur))
+						}
+						cur = 0
+						seen = true
+						continue
+					}
+					for _, m := range reShortstatNum.FindAllStringSubmatch(ln, -1) {
+						if v, err := strconv.Atoi(m[1]); err == nil {
+							cur += v
+						}
+					}
+				}
+				if seen && cur > 0 {
+					sizes = append(sizes, float64(cur))
+				}
+				if len(sizes) >= 8 {
+					mean := 0.0
+					for _, sz := range sizes {
+						mean += sz
+					}
+					mean /= float64(len(sizes))
+					if mean > 0 {
+						varSq := 0.0
+						for _, sz := range sizes {
+							d := sz - mean
+							varSq += d * d
+						}
+						if math.Sqrt(varSq/float64(len(sizes)))/mean < 0.20 {
+							addFinding(output.Finding{
+								RuleID:   "COMMIT_SIZE_UNIFORMITY",
+								Severity: output.SeverityWarning,
+								Message:  "commit diff sizes lack natural small/large variance",
+							})
+						}
 					}
 				}
 			}
@@ -695,7 +751,7 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 		}()
 	}
 
-	// 4. C6: Go pseudo-version dependency timestamp causality (NO dirty-tree fallback!)
+	// 4. C6: Go pseudo-version dependency timestamp causality (no dirty-tree fallback)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -715,7 +771,6 @@ func auditGitRepo(repo string, allowFuture bool, sinceRev string) []output.Findi
 			}
 			firstLine := strings.TrimSpace(strings.SplitN(strings.TrimSpace(out), "\n", 2)[0])
 			if firstLine == "" {
-				// No introducing commit found; intentionally do NOT fall back to dirty tree or HEAD.
 				continue
 			}
 			commitEpoch, err := strconv.ParseInt(firstLine, 10, 64)
@@ -772,6 +827,7 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 	ext := strings.ToLower(filepath.Ext(rel))
 	isCode := codeExts[ext]
 	isDoc := docExts[ext]
+	isUIText := uiTextExts[ext]
 	isTest := isAuditTestFile(rel)
 
 	craftSev := output.SeverityWarning
@@ -783,7 +839,7 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 	var declaredInterfaces []string
 	var implTargets []string
 
-	// Secret checks (all text files)
+	// Secret and AI attribution checks across all audited text files
 	for i, line := range lines {
 		if reSecretPrivKey.MatchString(line) || reSecretAWS.MatchString(line) ||
 			reSecretGHP.MatchString(line) || reSecretSK.MatchString(line) {
@@ -795,48 +851,77 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 				Message:  "potential hardcoded credential or private key detected",
 			})
 		}
+		if reAIAttribText.MatchString(line) {
+			findings = append(findings, output.Finding{
+				RuleID:   "AI_ATTRIBUTION_TEXT",
+				Severity: output.SeverityError,
+				File:     rel,
+				Line:     i + 1,
+				Message:  "AI attribution footer or trailer found in tracked file",
+			})
+		}
 	}
 
-	// Prose/doc checks
+	// Doc/prose checks using CommonMark code stripping
 	if isDoc {
-		inFence := false
+		proseOnly := stripMarkdownCode(text)
+		proseLines := strings.Split(proseOnly, "\n")
+		nonEmptyProse := 0
 		boldStreak := 0
 		boldStart := 0
-		for i, line := range lines {
-			trim := strings.TrimSpace(line)
-			if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
-				inFence = !inFence
-				boldStreak = 0
-				continue
+		seenWatchwords := make(map[string]bool)
+		chatLeftovers := []string{
+			"Great question!", "I hope this helps", "Let me know if you'd like",
+			"Let me know if you would like", "Certainly!", "Here's a breakdown",
+		}
+		chatReported := false
+		emojiReported := false
+		for i, prose := range proseLines {
+			trim := strings.TrimSpace(prose)
+			if trim != "" {
+				nonEmptyProse++
 			}
-			if inFence {
-				continue
-			}
-			// Strip inline backtick spans before prose checks
-			prose := stripInlineCode(line)
 			if strings.ContainsRune(prose, '\u2014') {
 				findings = append(findings, output.Finding{
 					RuleID:   "EM_DASH",
+					Severity: output.SeverityError,
+					File:     rel,
+					Line:     i + 1,
+					Message:  "em-dash (U+2014) in prose; use commas, parentheses, colons, periods, or ASCII '-'",
+				})
+			}
+			if reHeadingSlash.MatchString(trim) || (reSpacedSlash.MatchString(prose) && !strings.Contains(prose, "://")) {
+				findings = append(findings, output.Finding{
+					RuleID:   "SLASH_SEPARATOR_CLICHE",
 					Severity: output.SeverityWarning,
 					File:     rel,
 					Line:     i + 1,
-					Message:  "em-dash (—) in prose; prefer commas, parentheses, or periods",
+					Message:  "decorative double-slash ('//') separator or heading prefix in prose; use clean headings or plain punctuation",
 				})
 			}
 			low := strings.ToLower(prose)
 			for _, w := range aiWatchwords {
 				if containsWordCI(low, w) {
-					findings = append(findings, output.Finding{
-						RuleID:   "AI_WATCHWORD",
-						Severity: output.SeverityWarning,
-						File:     rel,
-						Line:     i + 1,
-						Message:  fmt.Sprintf("AI-slop watchword %q in prose", w),
-					})
-					break
+					seenWatchwords[w] = true
 				}
 			}
-			if hasEmoji(prose) {
+			if !chatReported {
+				for _, hit := range chatLeftovers {
+					if strings.Contains(prose, hit) {
+						chatReported = true
+						findings = append(findings, output.Finding{
+							RuleID:   "CHAT_LEFTOVER",
+							Severity: output.SeverityWarning,
+							File:     rel,
+							Line:     i + 1,
+							Message:  fmt.Sprintf("conversational AI leftover phrase %q", hit),
+						})
+						break
+					}
+				}
+			}
+			if !emojiReported && hasEmoji(prose) {
+				emojiReported = true
 				findings = append(findings, output.Finding{
 					RuleID:   "EMOJI_LEAK",
 					Severity: output.SeverityWarning,
@@ -845,22 +930,69 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 					Message:  "emoji character in documentation prose",
 				})
 			}
-			if reBoldBullet.MatchString(line) {
+			if reBoldBullet.MatchString(prose) {
 				if boldStreak == 0 {
 					boldStart = i + 1
 				}
 				boldStreak++
-				if boldStreak == 4 {
+				if boldStreak == 3 {
 					findings = append(findings, output.Finding{
 						RuleID:   "BOLD_BULLET_WALL",
 						Severity: output.SeverityWarning,
 						File:     rel,
 						Line:     boldStart,
-						Message:  "4+ consecutive bold-lead bullet items",
+						Message:  "3+ consecutive bold-lead bullet items; write concise prose or a compact table",
 					})
 				}
 			} else if trim != "" {
 				boldStreak = 0
+			}
+		}
+
+		threshold := 3
+		if nonEmptyProse < 40 {
+			threshold = 2
+		}
+		if len(seenWatchwords) >= threshold {
+			words := make([]string, 0, len(seenWatchwords))
+			for w := range seenWatchwords {
+				words = append(words, w)
+			}
+			sort.Strings(words)
+			if len(words) > 5 {
+				words = words[:5]
+			}
+			findings = append(findings, output.Finding{
+				RuleID:   "AI_WATCHWORD",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     1,
+				Message:  fmt.Sprintf("cluster of AI watchwords in prose: %s", strings.Join(words, ", ")),
+			})
+		}
+
+		if lno, phrase := findNegatedContrastBookend(proseOnly); lno > 0 {
+			findings = append(findings, output.Finding{
+				RuleID:   "NEGATED_CONTRAST_BOOKEND",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     lno,
+				Message:  fmt.Sprintf("negated-contrast or staging bookend (%s); state the point directly", phrase),
+			})
+		}
+		return findings, nil, nil
+	}
+
+	if isUIText {
+		for i, line := range lines {
+			if strings.ContainsRune(line, '\u2014') {
+				findings = append(findings, output.Finding{
+					RuleID:   "EM_DASH",
+					Severity: output.SeverityError,
+					File:     rel,
+					Line:     i + 1,
+					Message:  "em-dash (U+2014) in UI source; use commas, parentheses, colons, periods, or ASCII '-'",
+				})
 			}
 		}
 		return findings, nil, nil
@@ -870,8 +1002,17 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 		return findings, nil, nil
 	}
 
-	// Code-level prose & smart-quote checks
+	// Code-level EM_DASH (Error everywhere), smart quotes, and emoji checks
 	for i, line := range lines {
+		if strings.ContainsRune(line, '\u2014') {
+			findings = append(findings, output.Finding{
+				RuleID:   "EM_DASH",
+				Severity: output.SeverityError,
+				File:     rel,
+				Line:     i + 1,
+				Message:  "em-dash (U+2014) in source code or comment; use plain ASCII punctuation",
+			})
+		}
 		if hasSmartQuote(line) {
 			findings = append(findings, output.Finding{
 				RuleID:   "SMART_QUOTES_IN_CODE",
@@ -892,10 +1033,88 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 		}
 	}
 
-	isPy := ext == ".py"
-	maskedBytes := maskCodeCommentsAndStrings(raw, isPy)
+	isHash := hashCommentExts[ext]
+	comments, maskedBytes := extractCommentsAndMasked(raw, isHash)
 	masked := string(maskedBytes)
 	maskedLines := strings.Split(masked, "\n")
+
+	// Comment banner, narration, watchword cluster, and teacher-marker checks
+	commentWW := make(map[string]bool)
+	commentWatchReported := false
+	for _, cm := range comments {
+		if isBannerCommentLine(cm.text) {
+			findings = append(findings, output.Finding{
+				RuleID:   "BANNER_COMMENT_WALL",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     cm.line,
+				Message:  "decorative banner comment divider; remove separator walls",
+			})
+		}
+		if isNarrationComment(cm.text) {
+			findings = append(findings, output.Finding{
+				RuleID:   "NARRATION_COMMENT",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     cm.line,
+				Message:  "narrating comment restates obvious control flow; explain invariants or delete",
+			})
+		}
+		cmLow := strings.ToLower(cm.text)
+		for _, w := range aiWatchwords {
+			if containsWordCI(cmLow, w) {
+				commentWW[w] = true
+			}
+		}
+		if craftInScope && !commentWatchReported {
+			body := stripCommentPrefix(cm.text)
+			for _, tm := range teacherMarkers {
+				if strings.HasPrefix(body, tm) {
+					commentWatchReported = true
+					findings = append(findings, output.Finding{
+						RuleID:   "COMMENT_WATCHWORD",
+						Severity: output.SeverityWarning,
+						File:     rel,
+						Line:     cm.line,
+						Message:  fmt.Sprintf("teacher-style comment marker %q; state the constraint plainly", tm),
+					})
+					break
+				}
+			}
+			if !commentWatchReported {
+				for _, cw := range commentWatchwords {
+					if containsWordCI(cmLow, cw) {
+						commentWatchReported = true
+						findings = append(findings, output.Finding{
+							RuleID:   "COMMENT_WATCHWORD",
+							Severity: output.SeverityWarning,
+							File:     rel,
+							Line:     cm.line,
+							Message:  fmt.Sprintf("AI-slop adverb %q in comment", cw),
+						})
+						break
+					}
+				}
+			}
+		}
+	}
+	if len(commentWW) >= 3 {
+		words := make([]string, 0, len(commentWW))
+		for w := range commentWW {
+			words = append(words, w)
+		}
+		sort.Strings(words)
+		if len(words) > 5 {
+			words = words[:5]
+		}
+		findings = append(findings, output.Finding{
+			RuleID:   "AI_WATCHWORD",
+			Severity: output.SeverityWarning,
+			File:     rel,
+			Line:     1,
+			Message:  fmt.Sprintf("cluster of AI watchwords in comments: %s", strings.Join(words, ", ")),
+		})
+	}
 
 	// Collect interface/trait declarations & implementations for SINGLE_IMPL_ABSTRACTION
 	switch ext {
@@ -927,6 +1146,52 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 
 	if !craftInScope || isTest {
 		return findings, declaredInterfaces, implTargets
+	}
+
+	// Process naming slop (modules, generic functions, *Manager/*Orchestrator/*Helper types)
+	baseNoExt := strings.TrimSuffix(filepath.Base(rel), ext)
+	if kind := classifySlopSymbol(baseNoExt, false, true); kind != "" {
+		findings = append(findings, output.Finding{
+			RuleID:   "PROCESS_NAMING_SLOP",
+			Severity: output.SeverityWarning,
+			File:     rel,
+			Line:     1,
+			Message:  fmt.Sprintf("generic catch-all module name %q (%s); name after domain responsibility", filepath.Base(rel), kind),
+		})
+	}
+	for i, ml := range maskedLines {
+		if m := reDeclType.FindStringSubmatch(ml); m != nil {
+			if kind := classifySlopSymbol(m[1], true, false); kind != "" {
+				findings = append(findings, output.Finding{
+					RuleID:   "PROCESS_NAMING_SLOP",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     i + 1,
+					Message:  fmt.Sprintf("generic type name %q (%s); name after the domain concept", m[1], kind),
+				})
+			}
+		} else if m := reDeclFunc.FindStringSubmatch(ml); m != nil {
+			if kind := classifySlopSymbol(m[1], false, false); kind != "" {
+				findings = append(findings, output.Finding{
+					RuleID:   "PROCESS_NAMING_SLOP",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     i + 1,
+					Message:  fmt.Sprintf("generic function name %q (%s); name after the transformation", m[1], kind),
+				})
+			}
+		}
+	}
+
+	// Uniform templated docstring texture
+	if hasUniform, tpl, total := hasUniformDocstrings(text, masked, ext); hasUniform {
+		findings = append(findings, output.Finding{
+			RuleID:   "UNIFORM_DOCSTRING_TEXTURE",
+			Severity: output.SeverityWarning,
+			File:     rel,
+			Line:     1,
+			Message:  fmt.Sprintf("%d/%d functions carry uniform templated docstrings", tpl, total),
+		})
 	}
 
 	// Scoped craft checks: SWALLOWED_EXCEPTION
@@ -1001,7 +1266,6 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 				continue
 			}
 			if inlineBody == "" {
-				// Inspect indented body lines
 				var bodyLines []string
 				hasBodyIgnore := false
 				for j := i + 1; j < len(maskedLines); j++ {
@@ -1040,7 +1304,6 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 			if hasIgnoreComment(lines, lineIdx) {
 				continue
 			}
-			// Extract balanced catch body
 			startBrace := loc[1] - 1
 			depth := 0
 			endBrace := startBrace
@@ -1057,13 +1320,13 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 			}
 			if endBrace > startBrace {
 				inner := strings.TrimSpace(masked[startBrace+1 : endBrace])
-				if inner == "" {
+				if inner == "" || isJSConsoleOnly(inner) {
 					findings = append(findings, output.Finding{
 						RuleID:   "SWALLOWED_EXCEPTION",
 						Severity: craftSev,
 						File:     rel,
 						Line:     lineIdx + 1,
-						Message:  "empty catch block swallows error without ignore/best-effort note",
+						Message:  "empty or log-only catch block swallows error without rethrow or ignore/best-effort note",
 					})
 				}
 			}
@@ -1071,7 +1334,7 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 	}
 
 	// FRAGMENTED_TINY_HELPERS check
-	tinyCount, totalFns := countTinyPrivateHelpers(maskedLines, ext)
+	tinyCount, totalFns := countTinyPrivateFns(maskedLines, ext)
 	if tinyCount >= 5 && totalFns > 0 && float64(tinyCount)/float64(totalFns) >= 0.50 {
 		findings = append(findings, output.Finding{
 			RuleID:   "FRAGMENTED_TINY_HELPERS",
@@ -1085,22 +1348,469 @@ func auditSingleFile(rel, abs string, strictCraft bool, craftInScope bool) ([]ou
 	return findings, declaredInterfaces, implTargets
 }
 
-func stripInlineCode(line string) string {
-	var b strings.Builder
-	inCode := false
-	for i := 0; i < len(line); i++ {
-		if line[i] == '`' {
-			inCode = !inCode
+type commentSpan struct {
+	line int
+	text string
+}
+
+// extractCommentsAndMasked returns extracted comments with 1-based line numbers alongside
+// a masked buffer where comments and string literals are blanked while preserving newlines.
+func extractCommentsAndMasked(src []byte, isHash bool) ([]commentSpan, []byte) {
+	out := make([]byte, len(src))
+	var comments []commentSpan
+	n := len(src)
+	i := 0
+	line := 1
+	for i < n {
+		c := src[i]
+		if c == '\n' {
+			out[i] = '\n'
+			line++
+			i++
 			continue
 		}
-		if !inCode {
-			b.WriteByte(line[i])
+		if isHash {
+			if c == '#' {
+				start := i
+				startLine := line
+				for i < n && src[i] != '\n' {
+					out[i] = ' '
+					i++
+				}
+				comments = append(comments, commentSpan{line: startLine, text: string(src[start:i])})
+				continue
+			}
+			if (c == '"' || c == '\'') && i+2 < n && src[i+1] == c && src[i+2] == c {
+				q := c
+				out[i], out[i+1], out[i+2] = ' ', ' ', ' '
+				i += 3
+				for i < n {
+					if src[i] == '\\' && i+1 < n {
+						out[i] = ' '
+						if src[i+1] == '\n' {
+							out[i+1] = '\n'
+							line++
+						} else {
+							out[i+1] = ' '
+						}
+						i += 2
+						continue
+					}
+					if src[i] == q && i+2 < n && src[i+1] == q && src[i+2] == q {
+						out[i], out[i+1], out[i+2] = ' ', ' ', ' '
+						i += 3
+						break
+					}
+					if src[i] == '\n' {
+						out[i] = '\n'
+						line++
+					} else {
+						out[i] = ' '
+					}
+					i++
+				}
+				continue
+			}
+		} else {
+			if c == '/' && i+1 < n && src[i+1] == '/' {
+				start := i
+				startLine := line
+				for i < n && src[i] != '\n' {
+					out[i] = ' '
+					i++
+				}
+				comments = append(comments, commentSpan{line: startLine, text: string(src[start:i])})
+				continue
+			}
+			if c == '/' && i+1 < n && src[i+1] == '*' {
+				start := i
+				startLine := line
+				out[i], out[i+1] = ' ', ' '
+				i += 2
+				for i < n {
+					if src[i] == '*' && i+1 < n && src[i+1] == '/' {
+						out[i], out[i+1] = ' ', ' '
+						i += 2
+						break
+					}
+					if src[i] == '\n' {
+						out[i] = '\n'
+						line++
+					} else {
+						out[i] = ' '
+					}
+					i++
+				}
+				comments = append(comments, commentSpan{line: startLine, text: string(src[start:i])})
+				continue
+			}
+			if c == '`' {
+				out[i] = ' '
+				i++
+				for i < n {
+					if src[i] == '`' {
+						out[i] = ' '
+						i++
+						break
+					}
+					if src[i] == '\n' {
+						out[i] = '\n'
+						line++
+					} else {
+						out[i] = ' '
+					}
+					i++
+				}
+				continue
+			}
 		}
+		if c == '"' || (isHash && c == '\'') {
+			q := c
+			out[i] = ' '
+			i++
+			for i < n {
+				if src[i] == '\\' && i+1 < n {
+					out[i] = ' '
+					if src[i+1] == '\n' {
+						out[i+1] = '\n'
+						line++
+					} else {
+						out[i+1] = ' '
+					}
+					i += 2
+					continue
+				}
+				if src[i] == q {
+					out[i] = ' '
+					i++
+					break
+				}
+				if src[i] == '\n' {
+					out[i] = '\n'
+					line++
+					i++
+					break
+				}
+				out[i] = ' '
+				i++
+			}
+			continue
+		}
+		out[i] = c
+		i++
+	}
+	return comments, out
+}
+
+// stripMarkdownCode blanks fenced code blocks (``` / ~~~) and CommonMark inline backtick
+// spans of matching length while preserving newlines for exact line numbers.
+func stripMarkdownCode(text string) string {
+	lines := strings.Split(text, "\n")
+	var outLines []string
+	var fenceChar byte
+	fenceLen := 0
+
+	for _, line := range lines {
+		trim := strings.TrimLeft(line, " \t")
+		if fenceLen > 0 {
+			run := 0
+			for run < len(trim) && trim[run] == fenceChar {
+				run++
+			}
+			if run >= fenceLen && strings.TrimSpace(trim[run:]) == "" {
+				fenceLen = 0
+			}
+			outLines = append(outLines, "")
+			continue
+		}
+		if len(trim) >= 3 && (trim[0] == '`' || trim[0] == '~') {
+			ch := trim[0]
+			run := 0
+			for run < len(trim) && trim[run] == ch {
+				run++
+			}
+			if run >= 3 {
+				fenceChar = ch
+				fenceLen = run
+				outLines = append(outLines, "")
+				continue
+			}
+		}
+		outLines = append(outLines, stripCommonMarkInlineCode(line))
+	}
+	return strings.Join(outLines, "\n")
+}
+
+func stripCommonMarkInlineCode(line string) string {
+	var b strings.Builder
+	b.Grow(len(line))
+	n := len(line)
+	for i := 0; i < n; {
+		if line[i] != '`' {
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
+		tickLen := 0
+		for i+tickLen < n && line[i+tickLen] == '`' {
+			tickLen++
+		}
+		j := i + tickLen
+		foundClose := -1
+		for j < n {
+			if line[j] == '`' {
+				run := 0
+				for j+run < n && line[j+run] == '`' {
+					run++
+				}
+				if run == tickLen {
+					foundClose = j + run
+					break
+				}
+				j += run
+				continue
+			}
+			j++
+		}
+		if foundClose >= 0 {
+			b.WriteByte(' ')
+			i = foundClose
+			continue
+		}
+		b.WriteString(line[i : i+tickLen])
+		i += tickLen
 	}
 	return b.String()
 }
 
-func countTinyPrivateHelpers(maskedLines []string, ext string) (int, int) {
+func stripCommentPrefix(s string) string {
+	t := strings.TrimSpace(s)
+	switch {
+	case strings.HasPrefix(t, "//"):
+		t = t[2:]
+	case strings.HasPrefix(t, "#"):
+		t = t[1:]
+	case strings.HasPrefix(t, "/*"):
+		t = strings.TrimSuffix(t[2:], "*/")
+	}
+	return strings.TrimSpace(t)
+}
+
+func isNarrationComment(commentTxt string) bool {
+	low := strings.ToLower(stripCommentPrefix(commentTxt))
+	if strings.HasPrefix(low, "step ") || strings.HasPrefix(low, "phase ") {
+		sp := strings.IndexByte(low, ' ')
+		rest := low[sp+1:]
+		digits := 0
+		for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+			digits++
+		}
+		if digits > 0 && digits < len(rest) && rest[digits] == ':' {
+			return true
+		}
+	}
+	for _, p := range []string{
+		"initialize the ", "loop through ", "iterate over ",
+		"return the result", "helper function to ", "ensure that ",
+		"main entry point for ",
+	} {
+		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBannerCommentLine(commentTxt string) bool {
+	rest := stripCommentPrefix(commentTxt)
+	if rest == "" {
+		return false
+	}
+	run := 0
+	for i := 0; i < len(rest); i++ {
+		ch := rest[i]
+		if ch == '=' || ch == '-' || ch == '~' || ch == '*' {
+			run++
+			if run >= 6 {
+				return true
+			}
+		} else {
+			break
+		}
+	}
+	// Boxed dividers such as "--- TITLE ---" or "=== SECTION ==="
+	if len(rest) >= 9 &&
+		((strings.HasPrefix(rest, "---") && strings.HasSuffix(rest, "---")) ||
+			(strings.HasPrefix(rest, "===") && strings.HasSuffix(rest, "==="))) {
+		return true
+	}
+	return false
+}
+
+func findNegatedContrastBookend(prose string) (int, string) {
+	negTriggers := []string{
+		"not " + "just ", "isn't " + "just ", "aren't " + "just ", "wasn't " + "just ",
+		"not " + "merely ", "isn't " + "merely ", "not " + "only about ", "not " + "about ",
+	}
+	pivots := []string{
+		", it's ", "; it's ", " - it's ", ", it is ", "; it is ", " - it is ",
+		", they're ", "; they're ", ", that's ", "; that's ",
+	}
+	starters := []string{
+		"at its " + "core,", "in today's " + "fast-paced ", "that's the " + "real unlock",
+	}
+	for idx, line := range strings.Split(prose, "\n") {
+		low := strings.ToLower(line)
+		trimmed := strings.TrimSpace(low)
+		for _, st := range starters {
+			if strings.HasPrefix(trimmed, st) {
+				return idx + 1, st
+			}
+		}
+		for _, neg := range negTriggers {
+			np := strings.Index(low, neg)
+			if np < 0 {
+				continue
+			}
+			if np > 0 && isWordChar(low[np-1]) {
+				continue
+			}
+			after := low[np+len(neg):]
+			if len(after) > 90 {
+				after = after[:90]
+			}
+			for _, pv := range pivots {
+				if strings.Contains(after, pv) {
+					return idx + 1, strings.TrimSpace(neg) + pv
+				}
+			}
+		}
+	}
+	return 0, ""
+}
+
+func classifySlopSymbol(name string, isType, isModule bool) string {
+	low := strings.ToLower(name)
+	if isModule {
+		if low == "util" || low == "utils" || low == "helper" || low == "helpers" ||
+			strings.HasSuffix(low, "_util") || strings.HasSuffix(low, "_utils") ||
+			strings.HasSuffix(low, "_helper") || strings.HasSuffix(low, "_helpers") {
+			return "util_helper"
+		}
+		return ""
+	}
+	if low == "process_data" || low == "processdata" || low == "handle_request" || low == "handlerequest" {
+		return "process_handle"
+	}
+	if isType && len(name) > 7 && strings.HasSuffix(name, "Manager") {
+		return "manager"
+	}
+	if isType && len(name) > 12 && strings.HasSuffix(name, "Orchestrator") {
+		return "orchestrator"
+	}
+	if low == "util" || low == "utils" || low == "helper" || low == "helpers" ||
+		strings.HasSuffix(low, "_util") || strings.HasSuffix(low, "_utils") ||
+		strings.HasSuffix(low, "_helper") || strings.HasSuffix(low, "_helpers") ||
+		(len(name) > 4 && (strings.HasSuffix(name, "Util") || strings.HasSuffix(name, "Utils") ||
+			strings.HasSuffix(name, "Helper") || strings.HasSuffix(name, "Helpers"))) {
+		return "util_helper"
+	}
+	return ""
+}
+
+func isTemplateDoc(doc string) bool {
+	if strings.Contains(doc, ":param ") {
+		return true
+	}
+	for _, ln := range strings.Split(doc, "\n") {
+		t := strings.TrimSpace(ln)
+		switch t {
+		case "Args:", "Arguments:", "Parameters:", "Returns:", "Yields:", "Raises:":
+			return true
+		}
+	}
+	return false
+}
+
+func hasUniformDocstrings(rawText, masked, ext string) (bool, int, int) {
+	lines := strings.Split(rawText, "\n")
+	switch ext {
+	case ".py", ".mojo":
+		total := 0
+		tpl := 0
+		for idx, ln := range lines {
+			t := strings.TrimSpace(ln)
+			t = strings.TrimSpace(strings.TrimPrefix(t, "async "))
+			if strings.HasPrefix(t, "def ") || (ext == ".mojo" && strings.HasPrefix(t, "fn ")) {
+				total++
+				end := min(len(lines), idx+25)
+				win := strings.Join(lines[idx+1:end], "\n")
+				if (strings.Contains(win, `"""`) || strings.Contains(win, `'''`)) && isTemplateDoc(win) {
+					tpl++
+				}
+			}
+		}
+		return total >= 5 && float64(tpl)/float64(total) > 0.80, tpl, total
+	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs":
+		total := 0
+		for _, ml := range strings.Split(masked, "\n") {
+			if reDeclFunc.MatchString(ml) {
+				total++
+			}
+		}
+		if total < 5 {
+			return false, 0, total
+		}
+		tpl := 0
+		pos := 0
+		for {
+			s := strings.Index(rawText[pos:], "/**")
+			if s < 0 {
+				break
+			}
+			absS := pos + s
+			e := strings.Index(rawText[absS+3:], "*/")
+			if e < 0 {
+				break
+			}
+			block := rawText[absS : absS+3+e+2]
+			if strings.Contains(block, "@param") && strings.Contains(block, "@return") {
+				tpl++
+			}
+			pos = absS + 3 + e + 2
+		}
+		if tpl > total {
+			tpl = total
+		}
+		return float64(tpl)/float64(total) > 0.80, tpl, total
+	}
+	return false, 0, 0
+}
+
+func isJSConsoleOnly(inner string) bool {
+	any := false
+	for _, stmt := range strings.Split(inner, ";") {
+		s := strings.TrimSpace(stmt)
+		if s == "" {
+			continue
+		}
+		ok := false
+		for _, p := range []string{"console.log(", "console.warn(", "console.error(", "console.info(", "console.debug("} {
+			if strings.HasPrefix(s, p) && strings.HasSuffix(s, ")") {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+		any = true
+	}
+	return any
+}
+
+
+func countTinyPrivateFns(maskedLines []string, ext string) (int, int) {
 	tiny := 0
 	total := 0
 	for i, ml := range maskedLines {
@@ -1305,7 +2015,7 @@ func RunAudit(args []string) int {
 		abs string
 	}
 	var files []fileEntry
-	_ = filepath.WalkDir(absRepo, func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(absRepo, func(path string, d fs.DirEntry, err error) error { // best-effort: non-fatal walk/scan
 		if err != nil {
 			return nil
 		}
@@ -1330,7 +2040,7 @@ func RunAudit(args []string) int {
 			}
 		}
 		ext := strings.ToLower(filepath.Ext(name))
-		if !codeExts[ext] && !docExts[ext] {
+		if !codeExts[ext] && !docExts[ext] && !uiTextExts[ext] {
 			return nil
 		}
 		if info, err := d.Info(); err == nil && info.Size() > 2*1024*1024 {

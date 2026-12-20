@@ -79,9 +79,7 @@ func runBenchWithIO(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// ============================================================================
-// 1. ROOFLINE SUBCOMMAND
-// ============================================================================
+// Roofline subcommand.
 
 // RooflineResult captures hardware capabilities, optional STREAM bandwidth, and analytical floors.
 type RooflineResult struct {
@@ -400,9 +398,7 @@ func measureStreamBW(totalBytes int64, threads int) (copyGBs, triadGBs float64) 
 	return copyGBs, triadGBs
 }
 
-// ============================================================================
-// 2. BENCH SUBCOMMAND (Oracle-gated, Interleaved A/B/B/A, Bootstrap CI, Perm p)
-// ============================================================================
+// Bench subcommand (oracle-gated, interleaved A/B/B/A, bootstrap CI, permutation p).
 
 // SeriesStats holds robust summary statistics for a single command series.
 type SeriesStats struct {
@@ -906,9 +902,7 @@ func emitBenchRecord(w io.Writer, rec LedgerRecord, format string) {
 	}
 }
 
-// ============================================================================
-// 3. LOC SUBCOMMAND (Source vs Test LOC + Test Erosion Guard)
-// ============================================================================
+// LOC subcommand (source vs test LOC and test erosion guard).
 
 // LOCCounts summarizes source and test file/line/function counts.
 type LOCCounts struct {
@@ -1137,9 +1131,7 @@ func countContentLOC(data []byte) (loc int, testFuncs int) {
 	return loc, testFuncs
 }
 
-// ============================================================================
-// 4. REPORT SUBCOMMAND (JSONL Ledger Summary)
-// ============================================================================
+// Report subcommand (JSONL ledger summary).
 
 // ReportSummary summarizes a multi-round JSONL benchmark ledger.
 type ReportSummary struct {
@@ -1313,9 +1305,7 @@ func summarizeLedger(path string) (ReportSummary, error) {
 	}, nil
 }
 
-// ============================================================================
-// Math helpers
-// ============================================================================
+// Math helpers.
 
 func percentileSorted(sorted []float64, p float64) float64 {
 	n := len(sorted)

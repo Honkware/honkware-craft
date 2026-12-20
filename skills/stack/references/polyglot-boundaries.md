@@ -14,11 +14,11 @@ Every language boundary introduces serialization overhead, build-graph coupling,
 
 ## Boundary Engineering Rules
 
-1. **Zero per-item boundary crossings:** Never invoke FFI (`PyO3`), `wasm-bindgen`, or local HTTP/IPC inside an item loop. Batch `1,000-10,000` records or contiguous byte slices per crossing so FFI/serialization overhead stays `< 1%` of compute time.
-2. **One source of truth for schemas:** Never hand-maintain duplicate TypeScript interfaces alongside Rust/Go/Python structs when schemas change together. Derive types from one schema (`OpenAPI`, `Protobuf`, or build-time codegen) and validate strictly at ingress.
-3. **Isolate build toolchains:** Keep Rust/Python builds unified under `uv` + `maturin` (or `pixi`), and keep embedded UIs zero-build so CI does not coordinate `cargo` + `pip` + `pnpm` unless an app genuinely requires all three.
-4. **Propagate cancellation across boundaries:** Map browser `AbortController` -> HTTP disconnect -> Go `context.Context` / Rust `tokio` drop / Python `asyncio.TaskGroup` cancel -> SQL query timeout so abandoned requests stop burning server compute.
-5. **Diff upstream contracts for drop-in replacements:** When replacing an existing server or CLI, compare its upstream sample config and env defaults line-by-line (including device ordering defaults such as `CUDA_DEVICE_ORDER=PCI_BUS_ID`, legacy key aliases, tilde path expansion, and venv auto-discovery), verify `CGO_ENABLED=0` cross-compilation early, and run an end-to-end CLI startup check alongside mocked unit tests.
+1. Zero per-item boundary crossings: Never invoke FFI (`PyO3`), `wasm-bindgen`, or local HTTP/IPC inside an item loop. Batch `1,000-10,000` records or contiguous byte slices per crossing so FFI/serialization overhead stays `< 1%` of compute time.
+2. One source of truth for schemas: Never hand-maintain duplicate TypeScript interfaces alongside Rust/Go/Python structs when schemas change together. Derive types from one schema (`OpenAPI`, `Protobuf`, or build-time codegen) and validate strictly at ingress.
+3. Isolate build toolchains: Keep Rust/Python builds unified under `uv` + `maturin` (or `pixi`), and keep embedded UIs zero-build so CI does not coordinate `cargo` + `pip` + `pnpm` unless an app genuinely requires all three.
+4. Propagate cancellation across boundaries: Map browser `AbortController` -> HTTP disconnect -> Go `context.Context` / Rust `tokio` drop / Python `asyncio.TaskGroup` cancel -> SQL query timeout so abandoned requests stop burning server compute.
+5. Diff upstream contracts for drop-in replacements: When replacing an existing server or CLI, compare its upstream sample config and env defaults line-by-line (including device ordering defaults such as `CUDA_DEVICE_ORDER=PCI_BUS_ID`, legacy key aliases, tilde path expansion, and venv auto-discovery), verify `CGO_ENABLED=0` cross-compilation early, and run an end-to-end CLI startup check alongside mocked unit tests.
 
 ## When NOT to Add a Second Language
 

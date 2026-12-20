@@ -1,6 +1,6 @@
 # Universal Anti-Slop Defect Catalog (2025-2026)
 
-Distributional LLM UI defects cluster into five distinct layers: first-order starter-pack clichés, second-order "anti-slop" monoculture reflexes, synthetic microcopy, genre/responsive geometry failures, and VLM screenshot-loop code degradation. `scripts/ui_gate.py` enforces deterministic checks across both source ASTs and rendered Chromium pixels; use this catalog to eliminate subtle tells before running the gate.
+Distributional LLM UI defects cluster into five distinct layers: first-order starter-pack clichés, second-order "anti-slop" monoculture reflexes, synthetic microcopy, genre/responsive geometry failures, and VLM screenshot-loop code degradation. `lilskil ui-gate` enforces deterministic checks across both source ASTs and rendered Chromium pixels via pure-Go CDP; use this catalog to eliminate subtle tells before running the gate.
 
 ---
 
@@ -31,6 +31,8 @@ When prompted to "avoid generic purple SaaS UI", uncalibrated agents converge on
 | **Pitch-Black `#0B0B0B` + Acid Green `#39FF14`** | Cartoonish "cyber/hacker terminal" palette with fake scanlines or `[BRACKET]` labels on ordinary apps | Use calm neutral slate/graphite (`Precision Technical`) with emerald/amber/red reserved strictly for real state deltas |
 | **Fake `01 / 02 / 03` Zero-Padded Badges** | Stamping `01`, `02`, `03` above unordered feature pillars or benefit cards | Remove numbers unless the user actually executes steps in strict sequential order |
 | **`"WORD - fragment"` Tracked Eyebrows** | Putting `PLATFORM - CAPABILITIES` or `TELEMETRY - LIVE` above every section heading | Use direct sentence-case headings; reserve kickers for genuine category/status metadata without hyphenated slogans |
+| **Double-slash UI headers & eyebrows (`EYEBROW_SLASH_CLICHE`)** | Stamping `` `01 // STATUS` ``, `` `AUTH // V2` ``, or `` `// OVERVIEW` `` prefixes and separators across UI eyebrows and headings | Remove decorative `//` separators; use clean whitespace, subtle typography, or plain sentence-case labels |
+| **UI bold-bullet walls (`UI_BOLD_BULLET_WALL`)** | Three or more consecutive `<li><strong>Label:</strong>` items turning marketing or product UI into a wall of AI bullets | Replace with concise prose, structured specification tables, or plain scannable labels without colon-bold repetition |
 | **Single-Word Italic `<em>` H1 Verb** | `Ship *faster* infrastructure` or ` Craft *timeless* workspaces` with an italic/colored verb | Let clean display typography carry emphasis without mid-headline font/style switches |
 | **Trailing `->` Arrows on Every Button** | Appending `->` or `U+2192` inside `Get started ->`, `Save changes ->`, `Checkout ->` | Use plain action verbs on buttons; reserve directional chevrons for pagination or external/navigation links |
 | **Symmetric 3-Card Icon-in-Circle Rows** | Three equal rounded boxes each topped with a 40px tinted circle + generic Lucide spark/shield/bolt icon | Replace with an asymmetric product preview, compact specification table, or direct feature list without filler icons |
@@ -67,6 +69,7 @@ When prompted to "avoid generic purple SaaS UI", uncalibrated agents converge on
 | **Dead controls on screen** | An emergency or approve button shown, enabled or greyed, in a mode where it can do nothing | Hide the control with a mode attribute on `<body>` (`body[data-mode="shadow"] #btn-kill { display: none; }`) and keep it prominent where it acts |
 | **Gauge and pill market cards** | Probability dials and Yes/No pills per market in a card grid | One table (`Market`, `Chance`, `Yes`, `No`, `Spread`, `Position`) that stacks into labelled figures at `<= 520px` |
 | **Uncontained flex/grid overflow** | Wide tables, `<pre>` blocks, or long URLs pushing `documentElement.scrollWidth > innerWidth` on mobile | Add `min-width: 0` on every flex/grid ancestor and wrap tables in `max-width: 100%; overflow-x: auto` |
+| **`100vw` / `w-screen` horizontal overflow (`VIEWPORT_100VW_TRAP`)** | Setting `width: 100vw` or Tailwind `w-screen` ignores classic scrollbar width and triggers horizontal scrollbars | Use `width: 100%` / `w-full` or contain overflow cleanly on the root shell |
 | **Wrapped short button/tab labels** | `"Add to cart"` or `"Rule Diffs"` breaking onto 2 awkward lines at `320-390px` (`BUTTON_LABEL_WRAPPED`) | Set `white-space: nowrap; flex-shrink: 0` on short buttons/tabs and reflow toolbar containers with `flex-wrap: wrap` |
 | **Unbounded full-bleed prose** | `<p>` paragraphs stretching `110-140ch` across `1440px` desktop monitors (`PROSE_LINE_TOO_WIDE`) | Cap prose containers at `max-width: 68ch` (`55-75ch` target range) |
 | **Invisible form inputs** | Borderless or `6%`-alpha inputs blending into `--bg` (`CONTROL_BORDER_LOW_CONTRAST`) | Use `--border-control` (`>= 3:1` in `ui_palette.py`, `>= 1.8:1` rendered floor) + distinct `--bg`/`--surface` fill |

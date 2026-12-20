@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +14,7 @@ import (
 	"github.com/Honkware/lilskil/internal/output"
 )
 
-// --- OKLCH / WCAG / APCA Math Oracle Tests ---
+// OKLCH, WCAG, and APCA math oracle tests.
 
 func TestOKLCHRoundtripOracle(t *testing.T) {
 	colors := []RGB{
@@ -91,7 +93,7 @@ func TestAPCALcOracle(t *testing.T) {
 	}
 }
 
-// --- Palette Synthesis & Audit Tests ---
+// Palette synthesis and audit tests.
 
 func TestSynthesizeAllSixRegistersVerified(t *testing.T) {
 	registers := []string{"technical", "editorial", "warm", "swiss", "atmospheric", "daylight"}
@@ -171,7 +173,7 @@ func TestRunPaletteFormatsAndAudit(t *testing.T) {
 	}
 }
 
-// --- UI Gate Static Anti-Slop Tests ---
+// UI gate static anti-slop tests.
 
 func TestGateDetectsAntiSlopPatterns(t *testing.T) {
 	tmp := t.TempDir()
@@ -301,5 +303,224 @@ func TestGateCleanFixtureAndFormats(t *testing.T) {
 	code = runGateWithWriter([]string{"--path", tmp, "--static-only", "--format", "sarif"}, &out, &errBuf)
 	if code != 0 || !strings.Contains(out.String(), `"version": "2.1.0"`) {
 		t.Fatalf("expected valid SARIF 2.1.0 output, got code=%d out=%s", code, out.String())
+	}
+}
+
+func TestGateAllRestoredAndNewStaticRules(t *testing.T) {
+	tmp := t.TempDir()
+
+	badHTML := `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head>
+<body>
+  <div class="callout border-l-4 active:scale-95 scale-0 text-white/30 animate-pulse uppercase tracking-widest w-screen">Welcome back, Dev!</div>
+  <div class="banner">Step 1: Connect account</div>
+  <span>01</span>
+  <span>SYSTEM - Overview</span>
+  <span>01 // STATUS</span>
+  <h2>// OVERVIEW</h2>
+  <h1>Build <em>faster</em> apps</h1>
+  <button type="button">Launch -></button>
+  <details><summary>More</summary><p>Body</p></details>
+  <span class="w-2 h-2 rounded-full bg-green-500"></span>
+  <ul>
+    <li><strong>Fast:</strong> very quick</li>
+    <li><strong>Safe:</strong> checked types</li>
+    <li><strong>Clean:</strong> minimal lines</li>
+  </ul>
+  <div class="rounded-full">a</div><div class="rounded-full">b</div><div class="rounded-full">c</div>
+  <div class="rounded-full">d</div><div class="rounded-full">e</div><div class="rounded-full">f</div>
+  <div class="rounded-full">g</div><div class="rounded-full">h</div><div class="rounded-full">i</div>
+  <div class="rounded-full">j</div>
+  <script>if (navigator.webdriver) {}</script>
+</body>
+</html>`
+	badCSS := `.filter-popover { display: block; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+.note-box { border-left: 4px solid #333; width: 100vw; }
+.meta { opacity: 0.35; }
+.kicker { text-transform: uppercase; letter-spacing: 0.2em; }
+.pop { transform: scale(0); }
+.btn:active { transform: scale(0.95); }
+.c1 { position: absolute; top: 10px; }
+.c2 { position: absolute; left: 10px; }
+.c3 { position: absolute; right: 10px; }
+.c4 { position: absolute; bottom: 10px; }
+.c5 { position: absolute; }
+.c6 { position: absolute; }
+`
+	if err := os.WriteFile(filepath.Join(tmp, "index.html"), []byte(badHTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "styles.css"), []byte(badCSS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	findings, _ := ScanStatic(tmp, "", false)
+	got := make(map[string]bool)
+	for _, f := range findings {
+		got[f.RuleID] = true
+	}
+
+	want := []string{
+		"BORDER_L_4_CALLOUT",
+		"SQUISHY_SCALE_95",
+		"SCALE_ZERO_ANIM",
+		"OPACITY_TEXT_HACK",
+		"ANIMATE_PULSE_TEXT",
+		"UPPERCASE_WIDE_KICKER",
+		"WELCOME_BACK_GREETING",
+		"HEADLESS_CHECKER_GAMING",
+		"VIEWPORT_100VW_TRAP",
+		"NANNY_STEP_BANNER",
+		"FAKE_STEP_NUMBERING",
+		"EYEBROW_DASH_CLICHE",
+		"EYEBROW_SLASH_CLICHE",
+		"ITALIC_H1_ACCENT",
+		"BUTTON_ARROW_CLICHE",
+		"RAW_DETAILS_TAG",
+		"COLORED_STATUS_DOT",
+		"UI_BOLD_BULLET_WALL",
+		"EXCESSIVE_PILL_RADIUS",
+		"POPOVER_UNBOUNDED_HEIGHT",
+		"ABSOLUTE_COORD_CHEAT",
+	}
+	for _, rule := range want {
+		if !got[rule] {
+			t.Errorf("missing expected static rule %q; got=%v", rule, got)
+		}
+	}
+}
+
+func TestCDPWebSocketFraming(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer func() { _ = c1.Close() }() // best-effort: test teardown
+	defer func() { _ = c2.Close() }() // best-effort: test teardown
+
+	client := &cdpClient{conn: c1, br: bufio.NewReader(c1)}
+	// Verify client writeText masking and roundtrip for 7-bit and 16-bit payloads.
+	payloads := []string{
+		`{"id":1,"method":"Page.enable"}`,
+		strings.Repeat("A", 1200),
+	}
+	for _, want := range payloads {
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- client.writeText([]byte(want))
+		}()
+		srv := &cdpClient{conn: c2, br: bufio.NewReader(c2)}
+		got, err := srv.readMessage()
+		if err != nil {
+			t.Fatalf("readMessage failed: %v", err)
+		}
+		if werr := <-errCh; werr != nil {
+			t.Fatalf("writeText failed: %v", werr)
+		}
+		if string(got) != want {
+			t.Fatalf("roundtrip mismatch: got len %d want len %d", len(got), len(want))
+		}
+	}
+}
+
+func TestLiveHeadlessChromiumCDP(t *testing.T) {
+	if findChromiumBinary() == "" {
+		t.Skip("headless Chromium not available on this machine")
+	}
+
+	// 1. Slop fixture: horizontal overflow, hidden leak, low contrast, missing focus ring
+	badDir := t.TempDir()
+	badHTML := `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bad Live</title>
+  <style>
+    body { background: #ffffff; color: #111111; margin: 0; font-family: sans-serif; }
+    .wide { width: 1600px; height: 20px; }
+    .ghost { color: #e5e5e5; background: #ffffff; }
+    .leak { display: flex; }
+    button:focus { outline: none; }
+    button:focus-visible { outline: none; }
+  </style>
+</head>
+<body>
+  <div class="wide">overflow</div>
+  <p class="ghost">barely visible contrast text</p>
+  <div class="leak" hidden>leaked hidden box</div>
+  <button type="button">Click me</button>
+</body>
+</html>`
+	if err := os.WriteFile(filepath.Join(badDir, "index.html"), []byte(badHTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shotDir := t.TempDir()
+	var out, errBuf bytes.Buffer
+	code := runGateWithWriter([]string{
+		"--path", badDir, "--widths", "1440,390",
+		"--screenshots-dir", shotDir, "--wait-ms", "150", "--format", "json",
+	}, &out, &errBuf)
+	if code != 1 {
+		t.Fatalf("expected exit 1 on live slop fixture, got %d:\n%s\n%s", code, out.String(), errBuf.String())
+	}
+	var env output.Envelope
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, out.String())
+	}
+	rules := make(map[string]bool)
+	for _, f := range env.Findings {
+		rules[f.RuleID] = true
+	}
+	for _, want := range []string{"HORIZONTAL_OVERFLOW", "HIDDEN_ATTR_VISIBLE", "WCAG_AA_CONTRAST", "MISSING_FOCUS_RING"} {
+		if !rules[want] {
+			t.Errorf("expected live CDP rule %q; got=%v", want, rules)
+		}
+	}
+	for _, name := range []string{"render_1440.png", "render_390.png"} {
+		st, err := os.Stat(filepath.Join(shotDir, name))
+		if err != nil || st.Size() < 100 {
+			t.Errorf("expected non-empty screenshot %s, err=%v", name, err)
+		}
+	}
+
+	// 2. Clean fixture must pass --strict with 0 findings
+	cleanDir := t.TempDir()
+	cleanHTML := `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clean Live</title>
+  <style>
+    @layer reset, base;
+    @layer reset {
+      *, *::before, *::after { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+    }
+    @layer base {
+      body { background: #ffffff; color: #111111; margin: 0; padding: 16px; font-family: sans-serif; line-height: 1.5; }
+      button { min-width: 48px; min-height: 48px; padding: 8px 16px; background: #111111; color: #ffffff; border: 1px solid #111111; border-radius: 8px; }
+      button:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Dashboard</h1>
+    <p>Readable high-contrast copy.</p>
+    <button type="button">Save</button>
+  </main>
+</body>
+</html>`
+	if err := os.WriteFile(filepath.Join(cleanDir, "index.html"), []byte(cleanHTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	code = runGateWithWriter([]string{
+		"--path", cleanDir, "--widths", "1440,390", "--wait-ms", "150", "--strict", "--format", "json",
+	}, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("expected clean live fixture to pass strict CDP gate, got %d:\n%s\n%s", code, out.String(), errBuf.String())
 	}
 }

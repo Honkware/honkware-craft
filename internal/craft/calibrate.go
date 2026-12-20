@@ -191,7 +191,7 @@ func probeCodeStyle(root string, maxFiles int) codeStyleStats {
 						}
 					}
 				}
-				masked := maskCodeCommentsAndStrings(raw, isHash)
+				_, masked := extractCommentsAndMasked(raw, isHash)
 				sn, cm := countCasingInText(masked)
 				results[idx] = fileRes{
 					ext:      fp.ext,

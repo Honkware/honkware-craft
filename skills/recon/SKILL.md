@@ -4,21 +4,26 @@ description: Concurrent multi-source technical, social, and frontier research tr
 license: MIT
 metadata:
   author: Honkware
-  version: "4.0.0"
+  version: "4.1.0"
 ---
-# Multi-Source Social & Frontier Technical Intel
+# Multi-Source Social and Frontier Technical Intel
 
-Gather live ground truth across developer feeds, papers, unmerged PRs, and visual artifacts in **1 concurrent command**, then verify primary sources before adopting claims.
+Gather live ground truth across developer feeds, papers, unmerged PRs, and visual artifacts in one concurrent command, then verify primary sources before adopting claims.
 
-## Core Rules
+## When to Trigger vs Skip
+
+Trigger `recon` for fast-moving SDKs, local LLM/quantization recipes, compiler/kernel optimizations, UI reference scouting, unmerged upstream bugfixes, security advisories, or competing library trade-offs. Skip `recon` for local brownfield bugfixes, deterministic refactors, or well-settled stdlib tasks where the codebase already contains ground truth.
+
+## Evidence-Gated SOTA Synthesis Rules
 
 | Rule | Requirement |
 |---|---|
-| Zero anti-bot evasion | Never solve, click through, wait out, or bypass CAPTCHAs, proof-of-work gates, or 403/429 limits; skip blocked sources cleanly. |
-| Authorized local CLIs first | When the user references an authorized local CLI, bot, or API for a gated community or internal source, locate and run it (passing credentials via env/files without echoing tokens) before falling back to browser flows. |
-| Token-lean isolation | Bound `--limit 8..15`; delegate broad sweeps (`>12K` tokens) to a read-only subagent returning 3–5 lines: current SOTA, bottleneck, proposed approach, and primary citations. |
+| Zero anti-bot evasion | Never solve, click through, wait out, or bypass CAPTCHAs, proof-of-work gates, or 403/429 limits; skip blocked sources cleanly and report the block. |
+| Authorized local CLIs first | When the user references an authorized local CLI, bot, or API for a gated community or internal source, locate and run it (credentials via env/files, never echoed) before falling back to browser flows. |
+| Token-lean isolation | Bound `--limit 8..15`; delegate broad sweeps (`>12K` tokens) to a read-only subagent returning 3-5 lines: current SOTA, bottleneck, proposed approach, and primary citations. |
 | Verify primary artifacts | Inspect primary commits, PR diffs, `config.json`/`quantization_config.json`, tensor shapes, VRAM vs CPU-RAM splits, side-model bitrates, and arXiv HTML tables before citing claims. |
-| Local archive first | Use `lilskil knitter --local` before hitting live Nitter mirrors when checking recent X topic history. |
+| Distinguish claim vs measurement | Separate vendor/thread anecdotes from reproducible primary measurements, noting exact hardware, flags, commit SHA, and version dates. |
+| Local archive first | Use `lilskil knitter --local` before hitting live Nitter mirrors when checking recent X topic history, and inspect pulled visual assets directly when relevant. |
 
 ## CLI Reference (`lilskil` / `scripts/lilskil.sh`)
 
@@ -39,7 +44,9 @@ lilskil pulse inspect rss <feed-url>
 lilskil knitter -u <handle> -n 15 [--new] [--local] [--images <dir>] [--probe] [--format text|json] ["<boolean query>"]
 ```
 
+Pair verified primary citations directly with `stack`, `craft`, `ui`, or `bench` before locking architecture or design contracts.
+
 ## Deep References (Load on Demand)
 
-- [Domain Playbooks](references/domain-playbooks.md): targeted queries and verification checklists for ML/quantization, systems, web/UI, and security.
-- [Knitter CLI & Archive](references/knitter-cli-and-sqlite.md): instance probing, boolean query grammar, and local archive workflows.
+1. [Domain Playbooks](references/domain-playbooks.md) for targeted queries and verification checklists across ML/quantization, systems, web/UI, and security.
+2. [Knitter CLI & Archive](references/knitter-cli-and-sqlite.md) for instance probing, boolean query grammar, and local archive workflows.

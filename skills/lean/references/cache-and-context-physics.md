@@ -35,9 +35,9 @@ Provider prefix caches match strictly by exact token sequence from offset 0 (`to
 
 Use this three-tier ordering instead:
 
-1. **Filter at ingestion:** Slice symbols (`repo_map.py --slice`), bound `view_file` ranges, and compress noisy test/build suites (`run_filtered.py`) so oversized logs never enter the prefix at all.
-2. **Isolate heavy exploration:** Run broad 10+ file reconnaissance inside read-only subagents so raw reads stay out of the parent cache prefix.
-3. **Compact on block boundaries:** If a harness compacts history, prune in infrequent coarse blocks or start a fresh session rather than mutating earlier turns every step.
+1. Filter at ingestion: Slice symbols (`repo_map.py --slice`), bound `view_file` ranges, and compress noisy test/build suites (`run_filtered.py`) so oversized logs never enter the prefix at all.
+2. Isolate heavy exploration: Run broad 10+ file reconnaissance inside read-only subagents so raw reads stay out of the parent cache prefix.
+3. Compact on block boundaries: If a harness compacts history, prune in infrequent coarse blocks or start a fresh session rather than mutating earlier turns every step.
 
 ## 3. KV-cache prefix invalidation traps
 

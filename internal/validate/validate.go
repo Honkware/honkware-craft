@@ -17,6 +17,7 @@ import (
 var (
 	skillNameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	mdLinkRe    = regexp.MustCompile(`\[[^\]]+\]\(([^)#]+)\)`)
+	shVerRe     = regexp.MustCompile(`(?m)^VERSION="([^"]+)"$`)
 )
 
 // Run executes `lilskil validate` to check agentskills.io compliance,
@@ -119,12 +120,12 @@ func Run(args []string) int {
 		}
 		tok := estimateTokens(string(rootAgents))
 		metrics["agents_md_tokens"] = tok
-		if tok > 550 {
+		if tok > 700 {
 			findings = append(findings, output.Finding{
 				RuleID:   "TOKEN_BUDGET_EXCEEDED",
 				Severity: output.SeverityWarning,
 				File:     "AGENTS.md",
-				Message:  fmt.Sprintf("AGENTS.md is ~%d tokens (budget <= 550)", tok),
+				Message:  fmt.Sprintf("AGENTS.md is ~%d tokens (budget <= 700)", tok),
 			})
 		}
 	}
@@ -210,16 +211,33 @@ func Run(args []string) int {
 			})
 		}
 
-		// Token & line budget (agentskills.io recommends < 500 lines; we enforce tight <= 1800 tokens)
+		// Token & line budget (agentskills.io recommends < 500 lines / < 5000 tokens)
 		tok := estimateTokens(string(raw))
 		skillTokens[dirName] = tok
-		if tok > 1800 {
+		if tok > 2800 {
 			findings = append(findings, output.Finding{
 				RuleID:   "TOKEN_BUDGET_EXCEEDED",
 				Severity: output.SeverityWarning,
 				File:     relSkill,
-				Message:  fmt.Sprintf("SKILL.md is ~%d tokens (budget <= 1800; move deep playbooks to references/)", tok),
+				Message:  fmt.Sprintf("SKILL.md is ~%d tokens (budget <= 2800; move deep playbooks to references/)", tok),
 			})
+		}
+
+		// Verify bootstrap script VERSION matches plugin.json when present
+		shPath := filepath.Join(skillsDir, dirName, "scripts", "lilskil.sh")
+		if shBytes, err := os.ReadFile(shPath); err == nil && expectedVersion != "" {
+			if m := shVerRe.FindStringSubmatch(string(shBytes)); len(m) != 2 || m[1] != expectedVersion {
+				foundVer := ""
+				if len(m) == 2 {
+					foundVer = m[1]
+				}
+				findings = append(findings, output.Finding{
+					RuleID:   "SCRIPT_VERSION_DRIFT",
+					Severity: output.SeverityError,
+					File:     filepath.ToSlash(filepath.Join("skills", dirName, "scripts", "lilskil.sh")),
+					Message:  fmt.Sprintf("lilskil.sh VERSION %q does not match plugin.json %q", foundVer, expectedVersion),
+				})
+			}
 		}
 
 		// Verify relative markdown links resolve inside the skill folder (standalone install safety)

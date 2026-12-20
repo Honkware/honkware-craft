@@ -4,7 +4,7 @@ description: Minimize agent token burn and turn count without losing accuracy. U
 license: MIT
 metadata:
   author: Honkware
-  version: "4.0.0"
+  version: "4.1.0"
 ---
 # Token-Lean Engineering
 
