@@ -98,6 +98,7 @@ const COMMIT_CLICHE_WORDS: &[&str] = &[
 
 const RS_FMT_CALLEES: &[&str] = &[
     "write", "writeln", "fmt::write", "std::fmt::write", "core::fmt::write",
+    "libc::madvise", "libc::posix_fadvise", "libc::mlock", "libc::munlock", "libc::prctl",
 ];
 
 const GO_FMT_CALLEES: &[&str] = &[
@@ -2095,7 +2096,14 @@ fn py_handler_swallows(exc: &PyExceptInfo, raw_lines: &[&str]) -> bool {
 
 fn has_ignore_note(line: &str) -> bool {
     let low = line.to_ascii_lowercase();
-    for marker in ["# ignore:", "// ignore:", "/* ignore:"] {
+    for marker in [
+        "# ignore:",
+        "// ignore:",
+        "/* ignore:",
+        "# best-effort:",
+        "// best-effort:",
+        "/* best-effort:",
+    ] {
         if let Some(pos) = low.find(marker) {
             if !low[pos + marker.len()..].trim().is_empty() {
                 return true;
@@ -3514,16 +3522,21 @@ fn is_js_console_only(inner: &str) -> bool {
 }
 
 fn find_swallowed_rs_go(masked: &str, ext: &str, raw_lines: &[&str], honor_ignore: bool) -> Vec<(usize, usize)> {
+    let masked = if ext == "rs" { truncate_rust_cfg_test(masked) } else { masked };
     let starts = compute_line_starts(masked);
     let mb = masked.as_bytes();
     let n = mb.len();
     let mut spans: BTreeMap<usize, usize> = BTreeMap::new();
 
     if ext == "rs" {
+        let drop_ranges = rust_drop_byte_ranges(masked);
         let mut pos = 0;
         while let Some(rel) = masked[pos..].find("let") {
             let abs = pos + rel;
             pos = abs + 3;
+            if drop_ranges.iter().any(|&(ds, de)| abs >= ds && abs < de) {
+                continue;
+            }
             if abs > 0 && is_ident_char(mb[abs - 1]) {
                 continue;
             }
@@ -3660,9 +3673,52 @@ fn find_swallowed_rs_go(masked: &str, ext: &str, raw_lines: &[&str], honor_ignor
 }
 
 fn lines_have_ignore(raw_lines: &[&str], start_l: usize, end_l: usize) -> bool {
-    let s = start_l.saturating_sub(1);
+    let s = start_l.saturating_sub(2);
     let e = end_l.min(raw_lines.len());
     raw_lines[s..e].iter().any(|l| has_ignore_note(l))
+}
+
+fn rust_drop_byte_ranges(masked: &str) -> Vec<(usize, usize)> {
+    let mb = masked.as_bytes();
+    let n = mb.len();
+    let mut ranges = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = masked[pos..].find("impl") {
+        let abs = pos + rel;
+        pos = abs + 4;
+        if abs > 0 && is_ident_char(mb[abs - 1]) {
+            continue;
+        }
+        if abs + 4 < n && is_ident_char(mb[abs + 4]) {
+            continue;
+        }
+        let Some(brace_rel) = masked[abs..].find('{') else {
+            break;
+        };
+        let header = &masked[abs..abs + brace_rel];
+        let is_drop = header.contains("Drop for ")
+            || header.contains("Drop\nfor ")
+            || header.contains("::Drop for ");
+        if !is_drop {
+            continue;
+        }
+        let open = abs + brace_rel;
+        let mut depth = 1isize;
+        let mut j = open + 1;
+        while j < n && depth > 0 {
+            if mb[j] == b'{' {
+                depth += 1;
+            } else if mb[j] == b'}' {
+                depth -= 1;
+            }
+            j += 1;
+        }
+        if depth == 0 {
+            ranges.push((open, j));
+            pos = j;
+        }
+    }
+    ranges
 }
 
 fn truncate_rust_cfg_test(masked: &str) -> &str {
@@ -4428,14 +4484,57 @@ fn lang_family(ext: &str) -> Option<&'static str> {
     else { None }
 }
 
-fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
+fn resolve_since_rev(repo: &Path, since: &str) -> Option<String> {
+    if since != "auto" {
+        return Some(since.to_string());
+    }
+    for cand in ["@{upstream}", "origin/main", "origin/master"] {
+        if let Some((0, out)) = run_cmd_capture("git", &["rev-parse", "--verify", "--quiet", cand], repo) {
+            let trimmed = out.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn audit_git_repo(repo: &Path, allow_future: bool, since_rev: Option<&str>) -> Vec<Finding> {
     let mut findings = Vec::new();
     let fmt = "--format=%H%x1f%at%x1f%ct%x1f%ae%x1f%ce%x1f%G?%x1f%s%x1f%B%x1e";
+    let resolved_since = since_rev.and_then(|s| resolve_since_rev(repo, s));
+    let range_spec = resolved_since.as_deref().map(|r| format!("{r}..HEAD"));
+    let incremental = range_spec.is_some();
     let (log_res, stat_res, reflog_res, fsck_res) = thread::scope(|s| {
-        let h_log = s.spawn(|| run_cmd_capture("git", &["log", "--reverse", fmt], repo));
-        let h_stat = s.spawn(|| run_cmd_capture("git", &["log", "--shortstat", "--format=format:COMMIT"], repo));
-        let h_reflog = s.spawn(|| run_cmd_capture("git", &["reflog", "--all"], repo));
-        let h_fsck = s.spawn(|| run_cmd_capture("git", &["fsck", "--full", "--no-reflogs", "--unreachable"], repo));
+        let range_ref = range_spec.as_deref();
+        let h_log = s.spawn(move || {
+            if let Some(rng) = range_ref {
+                run_cmd_capture("git", &["log", "--reverse", fmt, rng], repo)
+            } else {
+                run_cmd_capture("git", &["log", "--reverse", fmt], repo)
+            }
+        });
+        let h_stat = s.spawn(move || {
+            if let Some(rng) = range_ref {
+                run_cmd_capture("git", &["log", "--shortstat", "--format=format:COMMIT", rng], repo)
+            } else {
+                run_cmd_capture("git", &["log", "--shortstat", "--format=format:COMMIT"], repo)
+            }
+        });
+        let h_reflog = s.spawn(move || {
+            if incremental {
+                None
+            } else {
+                run_cmd_capture("git", &["reflog", "--all"], repo)
+            }
+        });
+        let h_fsck = s.spawn(move || {
+            if incremental {
+                None
+            } else {
+                run_cmd_capture("git", &["fsck", "--full", "--no-reflogs", "--unreachable"], repo)
+            }
+        });
         (
             h_log.join().ok().flatten(),
             h_stat.join().ok().flatten(),
@@ -4457,6 +4556,9 @@ fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
 
     let records: Vec<&str> = raw.split('\x1e').map(|r| r.trim_matches('\n')).filter(|r| !r.trim().is_empty()).collect();
     if records.is_empty() {
+        if incremental {
+            return findings;
+        }
         findings.push(Finding {
             rule_id: "NO_COMMITS",
             severity: Severity::Error,
@@ -4518,7 +4620,7 @@ fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
                 message: format!("{short_sha} delta={}s", ct - at),
             });
         }
-        if ae != ce {
+        if ae != ce && !ce.eq_ignore_ascii_case("noreply@github.com") {
             findings.push(Finding {
                 rule_id: "EMAIL_MISMATCH",
                 severity: Severity::Error,
@@ -4778,6 +4880,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut strict = false;
     let mut strict_craft = false;
     let mut base_rev: Option<String> = None;
+    let mut since_rev: Option<String> = None;
     let mut all_files = false;
     let mut allow_future = false;
     let mut ignore_prefixes: Vec<String> = Vec::new();
@@ -4788,7 +4891,7 @@ fn cmd_audit(args: &[String]) -> i32 {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: forensic_audit [--repo DIR] [--strict] [--strict-craft] [--base REV] [--skip-git] [--all-files] [--allow-future] [--ignore PFX] [--format text|json|sarif]"
+                    "usage: forensic_audit [--repo DIR] [--strict] [--strict-craft] [--base REV] [--since REV|auto] [--skip-git] [--all-files] [--allow-future] [--ignore PFX] [--format text|json|sarif]"
                 );
                 return 0;
             }
@@ -4797,6 +4900,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             "--strict" => { strict = true; i += 1; }
             "--strict-craft" => { strict_craft = true; i += 1; }
             "--base" if i + 1 < args.len() => { base_rev = Some(args[i + 1].clone()); i += 2; }
+            "--since" if i + 1 < args.len() => { since_rev = Some(args[i + 1].clone()); i += 2; }
             "--all-files" => { all_files = true; i += 1; }
             "--allow-future" => { allow_future = true; i += 1; }
             "--ignore" if i + 1 < args.len() => { ignore_prefixes.push(args[i + 1].clone()); i += 2; }
@@ -4805,6 +4909,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             other => {
                 if let Some(v) = other.strip_prefix("--repo=") { repo_arg = v.to_string(); }
                 else if let Some(v) = other.strip_prefix("--base=") { base_rev = Some(v.to_string()); }
+                else if let Some(v) = other.strip_prefix("--since=") { since_rev = Some(v.to_string()); }
                 else if let Some(v) = other.strip_prefix("--ignore=") { ignore_prefixes.push(v.to_string()); }
                 else if let Some(v) = other.strip_prefix("--format=") { format = v.to_ascii_lowercase(); }
                 else if !other.starts_with('-') { repo_arg = other.to_string(); }
@@ -4823,9 +4928,11 @@ fn cmd_audit(args: &[String]) -> i32 {
     }
 
     let root = fs::canonicalize(&repo_arg).unwrap_or_else(|_| PathBuf::from(&repo_arg));
+    let root_ref = &root;
     let (mut findings, git_findings) = thread::scope(|outer| {
+        let since_ref = since_rev.as_deref();
         let h_git = if !skip_git {
-            Some(outer.spawn(|| audit_git_repo(&root, allow_future)))
+            Some(outer.spawn(move || audit_git_repo(root_ref, allow_future, since_ref)))
         } else {
             None
         };
