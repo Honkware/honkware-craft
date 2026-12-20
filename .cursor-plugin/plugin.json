@@ -1,0 +1,21 @@
+{
+  "name": "lilskil",
+  "version": "4.0.0",
+  "description": "Universal seven-skill engineering suite and zero-dependency Go CLI for stack selection, token efficiency, code/git craft, UI verification, technical recon, and physics-floor benchmarking.",
+  "author": {
+    "name": "Honkware",
+    "url": "https://github.com/Honkware"
+  },
+  "homepage": "https://github.com/Honkware/lilskil",
+  "repository": "https://github.com/Honkware/lilskil",
+  "license": "MIT",
+  "skills": [
+    "./skills/router",
+    "./skills/lean",
+    "./skills/stack",
+    "./skills/craft",
+    "./skills/ui",
+    "./skills/recon",
+    "./skills/bench"
+  ]
+}

@@ -1,31 +1,33 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
-  "name": "honkware-craft",
-  "displayName": "Honkware Craft",
-  "version": "3.2.4",
-  "description": "Seven-skill suite for 2026 stack selection, Rust token efficiency, code/git craft, universal UI verification, live social/frontier research, and physics-floor breakthrough optimization.",
+  "name": "lilskil",
+  "displayName": "lilskil",
+  "version": "4.0.0",
+  "description": "Universal seven-skill engineering suite and zero-dependency Go CLI for stack selection, token efficiency, code/git craft, UI verification, technical recon, and physics-floor benchmarking across any coding agent.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Select the optimal 2026 stack for a new project and verify local toolchains",
     "Audit this repository for code craft, token hotspots, and UI contrast or layout defects",
-    "Gather live multi-source engineering and UI ground truth with knitter and social_pulse",
+    "Gather live multi-source engineering and UI ground truth with pulse and knitter",
     "Compute hardware rooflines and push this hot path toward its physics floor with interleaved A/B verification"
   ],
   "author": {
     "name": "Honkware",
     "url": "https://github.com/Honkware"
   },
-  "homepage": "https://github.com/Honkware/honkware-craft",
-  "repository": "https://github.com/Honkware/honkware-craft",
+  "homepage": "https://github.com/Honkware/lilskil",
+  "repository": "https://github.com/Honkware/lilskil",
   "license": "MIT",
   "keywords": [
     "skills",
+    "agentskills",
     "engineering",
     "ui-verification",
     "token-efficiency",
     "stack-selection",
     "social-intel",
     "optimization",
-    "benchmarking"
+    "benchmarking",
+    "go"
   ]
 }
