@@ -21,6 +21,7 @@ Here $P_t^{\text{cached}}$ is the byte-identical prefix served from the KV cache
 | Cheapest-first verifier ladder | (1) Fast static/type check (`cargo check -q`, `tsc --noEmit`, `ruff check --quiet`), (2) targeted test (`pytest -q -x <file>`, `cargo test -q <filter>`), (3) full suite once at handoff via `run_filtered.py`. |
 | Subagent context firewall | Delegate exploration to a read-only subagent when expected exploration $E > 12\text{K}$ tokens and remaining parent turns $R \ge 4$, returning `file:Lstart-Lend` citations and verbatim signatures. Keep 1-2 file lookups inline. |
 | Reactive wakeup (zero polling) | Never run `sleep` loops or repeated status polls (`manage_task status`). Use blocking watch commands (`gh run watch`) or stop calling tools so reactive wakeup resumes on completion. |
+| Remote & cloud session safety | Pass explicit bounded timeouts on cloud/remote CLI calls, prefer direct non-interactive SSH (`-- CMD`) over long-lived notebook/websocket `exec` channels, and never stop or unassign pre-existing or unnamed cloud sessions not explicitly created and named by the current run without user confirmation. |
 | Prefix stability and anti-rot | Keep system text, tool schemas, and early turns immutable. Avoid mid-session model switches or eager unused MCP tools. At ~40-50 turns or task boundaries, write a <=15-line handoff and start fresh. |
 
 ## Bundled native tools (`0` source tokens read; compiled once to `/tmp`)

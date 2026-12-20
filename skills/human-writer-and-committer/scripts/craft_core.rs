@@ -4699,7 +4699,111 @@ fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
         }
     }
 
+    // C6: Go pseudo-version dependency timestamp causality against introducing commit.
+    let go_mod_path = repo.join("go.mod");
+    if let Ok(go_mod) = fs::read_to_string(&go_mod_path) {
+        let mut seen_tokens = HashSet::new();
+        for (token, dep_epoch) in extract_go_pseudo_versions(&go_mod) {
+            if !seen_tokens.insert(token.clone()) {
+                continue;
+            }
+            let first_ct = run_cmd_capture(
+                "git",
+                &["log", "-S", &token, "--reverse", "--format=%ct", "--", "go.mod"],
+                repo,
+            )
+            .and_then(|(rc, out)| if rc == 0 { out.lines().next().and_then(|l| l.trim().parse::<i64>().ok()) } else { None })
+            .or_else(|| {
+                run_cmd_capture("git", &["log", "--reverse", "--format=%ct", "--", "go.mod"], repo)
+                    .and_then(|(rc, out)| if rc == 0 { out.lines().next().and_then(|l| l.trim().parse::<i64>().ok()) } else { None })
+            });
+            if let Some(commit_epoch) = first_ct {
+                if commit_epoch + 60 < dep_epoch {
+                    findings.push(Finding {
+                        rule_id: "DEP_TIMESTAMP_PARADOX",
+                        severity: Severity::Error,
+                        file: Some("go.mod".to_string()),
+                        line: 1,
+                        message: format!(
+                            "pseudo-version {token} (epoch {dep_epoch}) predates introducing commit ({commit_epoch})"
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    // Warn when local HEAD and upstream tracking ref have diverged (force-push orphans old objects until gc).
+    if let Some((0, up_out)) = run_cmd_capture("git", &["rev-parse", "--verify", "-q", "@{u}"], repo) {
+        if !up_out.trim().is_empty() {
+            let up_is_anc = run_cmd_capture("git", &["merge-base", "--is-ancestor", "@{u}", "HEAD"], repo)
+                .map(|(rc, _)| rc == 0)
+                .unwrap_or(false);
+            let head_is_anc = run_cmd_capture("git", &["merge-base", "--is-ancestor", "HEAD", "@{u}"], repo)
+                .map(|(rc, _)| rc == 0)
+                .unwrap_or(false);
+            if !up_is_anc && !head_is_anc {
+                findings.push(Finding {
+                    rule_id: "REMOTE_REF_DIVERGENCE",
+                    severity: Severity::Warning,
+                    file: None,
+                    line: 1,
+                    message: "HEAD diverged from @{u}; run git reflog expire and git gc --prune=now after force-push".to_string(),
+                });
+            }
+        }
+    }
+
     findings
+}
+
+fn extract_go_pseudo_versions(go_mod: &str) -> Vec<(String, i64)> {
+    let mut out = Vec::new();
+    for line in go_mod.lines() {
+        let code = line.split("//").next().unwrap_or("").trim();
+        for tok in code.split_whitespace() {
+            let bytes = tok.as_bytes();
+            if bytes.len() < 28 {
+                continue;
+            }
+            for start in 0..=bytes.len().saturating_sub(28) {
+                if bytes[start] != b'-' || bytes[start + 15] != b'-' {
+                    continue;
+                }
+                let ts_slice = &bytes[start + 1..start + 15];
+                let rev_slice = &bytes[start + 16..];
+                if !ts_slice.iter().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                let hex_len = rev_slice.iter().take_while(|b| b.is_ascii_hexdigit()).count();
+                if hex_len < 12 {
+                    continue;
+                }
+                let ts_str = match std::str::from_utf8(ts_slice) {
+                    Ok(s) => s,
+                    Err(_) => continue,
+                };
+                let (Ok(y), Ok(m), Ok(d), Ok(hh), Ok(mm), Ok(ss)) = (
+                    ts_str[0..4].parse::<i64>(),
+                    ts_str[4..6].parse::<i64>(),
+                    ts_str[6..8].parse::<i64>(),
+                    ts_str[8..10].parse::<i64>(),
+                    ts_str[10..12].parse::<i64>(),
+                    ts_str[12..14].parse::<i64>(),
+                ) else {
+                    continue;
+                };
+                if !(1..=12).contains(&m) || !(1..=31).contains(&d) || !(0..=23).contains(&hh) || !(0..=59).contains(&mm) || !(0..=59).contains(&ss) {
+                    continue;
+                }
+                let epoch = days_from_civil(y, m, d) * 86400 + hh * 3600 + mm * 60 + ss;
+                let end_idx = start + 16 + hex_len;
+                out.push((tok[start..end_idx].to_string(), epoch));
+                break;
+            }
+        }
+    }
+    out
 }
 
 fn format_sarif(findings: &[Finding]) -> JsonVal {
@@ -5333,13 +5437,14 @@ fn cmd_schedule(args: &[String]) -> i32 {
     let mut profile_s = "office".to_string();
     let mut amend_rate: f64 = 0.0;
     let mut seed: Option<u64> = None;
+    let mut after_repos: Vec<String> = Vec::new();
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: schedule_gen --start YYYY-MM-DD --end YYYY-MM-DD --count N [--tz IANA_OR_OFFSET] [--profile office|evening|indie|mixed|sprint] [--amend-rate F] [--seed U64]"
+                    "usage: schedule_gen --start YYYY-MM-DD --end YYYY-MM-DD --count N [--tz IANA_OR_OFFSET] [--profile office|evening|indie|mixed|sprint] [--amend-rate F] [--seed U64] [--after-repo PATH]..."
                 );
                 return 0;
             }
@@ -5350,6 +5455,7 @@ fn cmd_schedule(args: &[String]) -> i32 {
             "--profile" if i + 1 < args.len() => { profile_s = args[i + 1].clone(); i += 2; }
             "--amend-rate" if i + 1 < args.len() => { amend_rate = args[i + 1].parse().unwrap_or(0.0); i += 2; }
             "--seed" if i + 1 < args.len() => { seed = args[i + 1].parse().ok(); i += 2; }
+            "--after-repo" if i + 1 < args.len() => { after_repos.push(args[i + 1].clone()); i += 2; }
             other => {
                 if let Some(v) = other.strip_prefix("--start=") { start_s = v.to_string(); }
                 else if let Some(v) = other.strip_prefix("--end=") { end_s = v.to_string(); }
@@ -5358,6 +5464,7 @@ fn cmd_schedule(args: &[String]) -> i32 {
                 else if let Some(v) = other.strip_prefix("--profile=") { profile_s = v.to_string(); }
                 else if let Some(v) = other.strip_prefix("--amend-rate=") { amend_rate = v.parse().unwrap_or(0.0); }
                 else if let Some(v) = other.strip_prefix("--seed=") { seed = v.parse().ok(); }
+                else if let Some(v) = other.strip_prefix("--after-repo=") { after_repos.push(v.to_string()); }
                 else {
                     eprintln!("error: unknown argument: {other}");
                     return 2;
@@ -5383,7 +5490,7 @@ fn cmd_schedule(args: &[String]) -> i32 {
         Ok(t) => t,
         Err(e) => { eprintln!("error: {e}"); return 2; }
     };
-    let start_ts = match parse_iso_dt_utc(&start_s, &tz) {
+    let mut start_ts = match parse_iso_dt_utc(&start_s, &tz) {
         Ok(t) => t,
         Err(e) => { eprintln!("error: {e}"); return 2; }
     };
@@ -5391,6 +5498,21 @@ fn cmd_schedule(args: &[String]) -> i32 {
         Ok(t) => t,
         Err(e) => { eprintln!("error: {e}"); return 2; }
     };
+    for dep_repo in &after_repos {
+        let Some((0, out)) = run_cmd_capture("git", &["log", "-1", "--format=%ct"], Path::new(dep_repo)) else {
+            eprintln!("error: failed to read tip commit timestamp from --after-repo {dep_repo}");
+            return 2;
+        };
+        let Ok(dep_tip) = out.trim().parse::<i64>() else {
+            eprintln!("error: invalid commit timestamp from --after-repo {dep_repo}: {}", out.trim());
+            return 2;
+        };
+        start_ts = start_ts.max(dep_tip + 300);
+    }
+    if start_ts >= end_ts {
+        eprintln!("error: effective start timestamp ({start_ts}) must precede end timestamp ({end_ts})");
+        return 2;
+    }
     let total_sec = (end_ts - start_ts) as f64;
     if total_sec <= (target_count * 60) as f64 {
         eprintln!("error: time window too narrow for requested commit count");

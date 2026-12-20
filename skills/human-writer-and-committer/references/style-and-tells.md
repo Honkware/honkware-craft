@@ -54,6 +54,9 @@ Write `README.md` as a concise human front door rather than an internal verifica
    - *Research or benchmark artifact:* Only embed a measured table on the front page when measurements are the repo's primary deliverable or explicitly requested by the user (following Section 4 benchmark hygiene).
 3. **Separate front door from verification logs:** Keep raw pass counts (`"107 passed, 0 failed"`), unasked single-machine hardware numbers, internal crate/directory tables, `"Limits and current status"` changelogs, unbuilt roadmaps, and exhaustive CLI flag references out of `README.md`. Put deep architecture notes, full flag manuals, and reproducible benchmark reports in linked `docs/` files.
 4. **Verify every claim against live code:** Every subcommand, flag, model format, endpoint, and build requirement in `README.md` must match current source or `--help` output; prune stale commands and never advertise unbuilt features.
+5. **State architectural role unambiguously in sentence 1:** Specify whether the project *replaces* X or *wraps* X. Never describe a server replacement as a `"frontend for X"`, which misleads readers into assuming an extra proxy hop.
+6. **Strip internal verification jargon from public copy:** Keep test-harness vocabulary (`parity`, `golden`, `reference-oracle`, `rank #0`) out of public `README.md` prose unless the domain explicitly defines those terms.
+7. **Ship zero-toolchain static releases for cross-ecosystem CLIs:** When a compiled Go or Rust CLI targets users primarily living in another runtime (such as Python/CUDA), wire `--version` and a tag-triggered `.github/workflows/release.yml` (`CGO_ENABLED=0` static binaries for Go plus `SHA256SUMS.txt`), and lead `## Getting Started` with the prebuilt binary download ahead of source builds.
 
 ### High-Signal Prose Tells Enforced or Flagged in Review
 

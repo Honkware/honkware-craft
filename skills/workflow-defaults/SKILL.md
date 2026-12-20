@@ -14,6 +14,7 @@ Apply all six active worker skill contracts together across every direct session
 4. Run `Locate -> Pin Contract -> Edit -> Verify-Once` on 4+ file changes without re-reading files you just edited.
 5. Run narrowest native-quiet checks first, wrap verbose test/build suites with `run_filtered.py -- <cmd...>`, and audit file/transcript bloat with `context_profiler.py` when sessions grow long (load `references/cache-and-context-physics.md` and `references/localization-and-edit-patterns.md` around ~40 turns or >30K tokens).
 6. Firewall subagent contexts: delegate broad sweeps (`>12K` expected payload) and return compact verified file:line citations rather than raw logs or directory dumps.
+7. Pass explicit bounded timeouts on cloud/remote CLI calls, prefer direct SSH over fragile notebook/websocket `exec` channels, and never stop or unassign pre-existing or unnamed cloud sessions not created by the current run without user confirmation.
 
 ## 2. `stack-selector` (Autonomous 2026 Stack & Library Selection)
 
@@ -29,7 +30,7 @@ Apply whenever starting a greenfield build, creating a standalone subsystem, or 
 2. Run the **zero-turn `<thought>` Prior-Breaking Tournament** (`references/sota-synthesis.md`, `references/language-idioms.md`) before coding non-trivial subsystems: combine locked `stack-selector` / `calibrate_repo.py` reality, reject Candidate 0 explicitly, score 2-3 higher-ceiling layouts on proportionality, invariants, and mechanical sympathy, and keep `<= 30` LOC cold glue inline and spartan. Never write `/tmp/sota_gate_*.txt` files.
 3. Pair SOTA, concurrent, binary, or novel mechanisms with compact Reference-Oracle Parity Tests (`oracle_*` / `naive_*`) plus adversarial edge vectors.
 4. Load `references/style-and-tells.md` (and `references/history-pipeline.md` when committing or backfilling via `schedule_gen.py`), strip prose/AST/structural tells (`EM_DASH`, `AI_WATCHWORD`, `BOLD_BULLET_WALL`, `SWALLOWED_EXCEPTION`, `SINGLE_IMPL_ABSTRACTION`, `FRAGMENTED_TINY_HELPERS`), and pass `forensic_audit.py --repo . --strict` (`--skip-git` before initial commit; `--strict-craft` on greenfield builds) with exit `0`.
-5. When writing or refreshing `README.md`, calibrate layout and voice to 2-3 peer OSS repos in the project's domain per `references/style-and-tells.md`: keep it a concise, verified front door (no test-count dumps, crate walls, or unasked single-machine benchmark tables; push deep specs and benchmark reports to `docs/`).
+5. When writing or refreshing `README.md`, calibrate layout and voice to 2-3 peer OSS repos in the project's domain per `references/style-and-tells.md`: state clearly whether the tool replaces or wraps X, keep internal test jargon and unasked benchmark tables out, and ship static release binaries (`--version`, `release.yml`, `SHA256SUMS.txt`) when compiled CLIs target users from another runtime ecosystem.
 
 ## 4. `anti-slop-ui` (Universal Frontend Design & Verification)
 
