@@ -2503,6 +2503,11 @@ fn is_pure_progress_bar(line: &str) -> bool {
     if t.len() >= 10 && bar_chars == t.len() && (t.contains('[') || t.contains('%')) {
         return true;
     }
+    // Unicode block-element progress bars (tqdm, rich, hf-xet, uv, cargo, docker)
+    let block_chars = t.chars().filter(|&c| ('\u{2580}'..='\u{259f}').contains(&c)).count();
+    if block_chars >= 2 && (t.contains('%') || t.contains('|')) {
+        return true;
+    }
     false
 }
 

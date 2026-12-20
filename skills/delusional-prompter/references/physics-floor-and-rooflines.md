@@ -45,6 +45,8 @@ On database, ETL, crawler, or RPC workloads, wire size and round-trip count domi
 1. **Round-trip bound:** $t_{\text{floor}} \ge N_{\text{sequential\_rtt}} \times \text{RTT}$. Converting 1,000 sequential queries into 1 pipelined/batched call drops latency up to 1,000x without changing inner loops.
 2. **Syscall bound:** Reading 10M lines with 10M unbuffered syscalls hits the `~200-500 ns` syscall wall regardless of parsing code. mmap or `64 KiB - 4 MiB` streaming buffers amortize syscalls by `1000x`.
 3. **Byte-wire bound:** Compressing or binary-framing verbose JSON/text into columnar Arrow/Parquet or fixed-width structs drops serialization/wire transfer proportional to the byte shrink.
+4. **Egress / ingress wire-ceiling:** Before launching multi-GB remote transfers or cloud GPU jobs, measure actual host egress/ingress bandwidth and enable high-throughput transfer settings (parallel chunked streams, HTTP Range partial fetches, high-performance CAS flags) in the parent process environment; an under-provisioned egress link can make upload time dominate total wall-clock and rental cost.
+5. **Interconnect vs data-parallel floor:** Prefer independent 1-device workers (zero inter-device sync) over multi-device splits across slow interconnects (`PCIe`) whenever the working set fits on one device, and keep hot intermediate state (per-layer statistics, tile buffers, accumulators) resident in device VRAM rather than round-tripping across host PCIe.
 
 ## 4. ML, RL, Search, and Simplification Floors
 

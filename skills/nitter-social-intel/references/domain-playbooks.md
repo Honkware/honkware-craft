@@ -54,7 +54,7 @@ python3 ~/.cache/knitter-cli/knitter.py -n 15 \
 Distillation checklist:
 - Separate single-stream `M=1` decode from batched `B=8`/`B=64`, speculative decoding (`MTP`, `DFlash`, `DSpark`), and prefill `pp` throughput.
 - Record exact model weights (native `NVFP4`/`MXFP8` vs post-training requant), context length (`32K`/`131K`), prompt workload, GPU model, and VRAM footprint.
-- Verify HuggingFace model IDs, quantization configs, PR diffs, and arXiv HTML tables before citing benchmark claims.
+- Verify HuggingFace model IDs, `config.json` / `quantization_config.json`, actual tensor shapes, VRAM vs CPU-RAM splits (e.g., offloaded n-gram tables or experts), side-model/drafter bitrates (`MTP`, `DFlash`, vision towers), PR diffs, and arXiv HTML tables directly before citing benchmark or speed claims.
 
 ## 3. Systems, Rust, Go, Zig, and Compilers
 
