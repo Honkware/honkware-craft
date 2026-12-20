@@ -51,6 +51,7 @@ Prefer `rg` for exact string literals, error text, comments, and single-token gr
 |---|---|---|
 | Find matching files | `rg -l "<pattern>"` | Dumping full line matches across 50 files |
 | Bounded line grep | `rg -n --max-count 5 "<pattern>" src/` | Unbounded `rg` hitting `dist/` or logs |
+| Search home or download trees | `find <dir> -maxdepth 3 -not -path '*/node_modules*'` or `rg --glob '!node_modules'` | Unbounded recursive `rg` or `find` across `$HOME`, `Downloads`, or binary trees |
 | Inspect pending changes | `git diff --stat` then `git diff -U2 -- <file>` | Full `git diff` across generated/lock files |
 | Recent history context | `git log -n 10 --oneline` | Multi-screen `git log -p` |
 | Commit inspection | `git show --stat <sha>` then slice file | Printing whole patch blobs blindly |
@@ -82,6 +83,8 @@ Behavior guarantees:
 - Preserves the child process exit code exactly (including `128 + signal` on Unix signals).
 - Strips ANSI CSI/OSC sequences, collapses `\r` progress spinners, drops passing test noise (`ok`, `PASS`, `✓`), and elides third-party vendor frames (`node_modules/`, `site-packages/`, `.cargo/registry/`, `go/pkg/mod/`).
 - Clusters repeated non-error log lines by Drain-style `<HEX>`/`<UUID>`/`<NUM>` templates (`[xN] exemplar`) while retaining verbatim workspace errors (`Traceback`, `error[E...]`, `--- FAIL:`, `panic:`, `AssertionError`, `error TS`) with surrounding lines.
+
+For remote/SSH jobs and multi-GPU or cloud benchmarks, upload one self-contained idempotent script, launch it detached (`nohup`/`tmux`) writing structured JSON and an exit-status marker, and fetch results once (wrapping noisy builds or benchmark logs in `run_filtered.py`) instead of iterating dozens of inline SSH commands.
 
 ## 6. Footprint and transcript audits with `context_profiler.py`
 

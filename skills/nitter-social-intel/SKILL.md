@@ -23,6 +23,7 @@ Gather current ground truth from builder feeds, visual artifacts, unmerged upstr
 | Zero anti-bot evasion | Never solve, click through, wait out, or bypass CAPTCHAs, proof-of-work gates, or 403/429 limits. `knitter` checks `robots.txt` and cools down failing endpoints; `social_pulse.py` skips blocked sources cleanly and notes `OPENALEX_API_KEY` or `--subreddits` hints. |
 | Token-lean context isolation | Bound `--limit 8..15` and `--max-lines`; delegate broad sweeps (`>12K` tokens) to a subagent and synthesize in 3 to 5 lines: current SOTA, bottleneck, proposed approach, and primary citations. |
 | Local archive first | Run `knitter --local` before hitting live Nitter mirrors when checking recent X topic history (`~/.cache/knitter/knitter.db`). |
+| Authorized local CLIs/bots first | When the user references an authorized local CLI, bot, or API for a gated community or internal source, locate and run it (passing credentials via env or files without ever echoing tokens) rather than falling back to interactive browser login or scraping. |
 
 ## Bootstrap and Upgrade (`Honkware/knitter` `4dfc776`)
 

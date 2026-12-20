@@ -8,12 +8,13 @@ Apply all six active worker skill contracts together across every direct session
 
 ## 1. `token-lean` (Execution & Context Discipline)
 
-1. Batch independent searches, file reads, and status checks into parallel DAG turns; serialize only when step N+1 genuinely depends on step N.
-2. Never `sleep`-poll background commands, subagents, or CI; rely on blocking watch commands (`gh run watch`) or reactive wakeup.
-3. On unfamiliar repos (>15 files), orient once with `repo_map.py --root . --query "<terms>"` (`--slice <file>:<symbol_or_range>`, `--impact <symbol_or_path>`, `--outline <file>` for files >250 lines) rather than dumping whole files.
-4. Run `Locate -> Pin Contract -> Edit -> Verify-Once` on 4+ file changes without re-reading files you just edited.
-5. Run narrowest native-quiet checks first, wrap verbose test/build suites with `run_filtered.py -- <cmd...>`, and audit file/transcript bloat with `context_profiler.py` when sessions grow long (load `references/cache-and-context-physics.md` and `references/localization-and-edit-patterns.md` around ~40 turns or >30K tokens).
-6. Firewall subagent contexts: delegate broad sweeps (`>12K` expected payload) and return compact verified file:line citations rather than raw logs or directory dumps.
+1. Batch independent searches, file reads, and status checks into parallel DAG turns; serialize only when step N+1 genuinely depends on step N. Load `workflow-defaults` once per session (skip re-reading after compaction if already summarized in context).
+2. Never `sleep`-poll or repeatedly call `manage_task(status)`, `swarm status`, or `schedule` poll timers on running background commands, subagents, swarms, or CI; rely on blocking watch commands (`gh run watch`) or reactive wakeup (`swarm_wait`).
+3. On unfamiliar repos (>15 files), orient once with `repo_map.py --root . --query "<terms>"` (`--slice <file>:<symbol_or_range>`, `--impact <symbol_or_path>`, `--outline <file>` for files >250 lines) rather than dumping whole files. After reading the same file `>= 3` times, pin one `--outline` symbol index instead of re-slicing blindly.
+4. Never run unbounded recursive `rg` or `find` across `$HOME`, `Downloads`, or directories with `node_modules`/binaries without `--maxdepth` or ignore globs. For remote/SSH jobs, upload one idempotent script, run it detached with structured JSON and exit-status output, and fetch results once.
+5. Run `Locate -> Pin Contract -> Edit -> Verify-Once` on 4+ file changes without re-reading files you just edited.
+6. Run narrowest native-quiet checks first, wrap verbose test/build suites with `run_filtered.py -- <cmd...>`, and audit file/transcript bloat with `context_profiler.py` when sessions grow long (load `references/cache-and-context-physics.md` and `references/localization-and-edit-patterns.md` around ~40 turns or >30K tokens, and suggest a <=15-line fresh-session handoff after major milestones or `>= 2` compactions).
+7. Firewall subagent contexts: delegate broad sweeps (`>12K` expected payload) and return compact verified file:line citations rather than raw logs or directory dumps.
 
 ## 2. `stack-selector` (Autonomous 2026 Stack & Library Selection)
 
@@ -57,5 +58,7 @@ Activate automatically only on open-ended, high-leverage tasks with measurable o
 
 ## 7. Subagents, Swarms, `/teamwork` & Repo Hygiene
 
-1. Every orchestrator dispatch prompt MUST propagate `token-lean` constraints (parallel batching, reactive wakeup, bounded outputs), `stack-selector` (`stack_probe.py` when stack/libraries are unspecified) + `human-writer-and-committer` (`calibrate_repo.py`, `<thought>` SOTA tournament, oracle parity tests, `forensic_audit.py --strict`) on coding/doc/review/commit tasks, `anti-slop-ui` (`ui_palette.py`, `ui_gate.py` / `ui_slop_audit.py`) on UI tasks, `nitter-social-intel` (`knitter`, `social_pulse.py`) on social/community recon tasks, and `delusional-prompter` (`floor_bench.py`) on high-leverage optimization, architecture compression, or algorithm breakthrough tasks.
-2. Never commit `.agents/` or personal workflow rule files to any repository unless explicitly requested; if creating a local `.agents/rules/workflow.md`, add `.agents/` to `.git/info/exclude`.
+1. **Propagate active contracts:** Every orchestrator dispatch prompt MUST propagate `token-lean` constraints (parallel batching, reactive wakeup, bounded outputs), `stack-selector` (`stack_probe.py` when stack/libraries are unspecified) + `human-writer-and-committer` (`calibrate_repo.py`, `<thought>` SOTA tournament, oracle parity tests, `forensic_audit.py --strict`) on coding/doc/review/commit tasks, `anti-slop-ui` (`ui_palette.py`, `ui_gate.py` / `ui_slop_audit.py`) on UI tasks, `nitter-social-intel` (`knitter`, `social_pulse.py`) on social/community recon tasks, and `delusional-prompter` (`floor_bench.py`) on high-leverage optimization, architecture compression, or algorithm breakthrough tasks.
+2. **Swarm Budget & Convergence Contract:** Cap active concurrent workers at `3-4` on strictly disjoint write scopes. Pin worker models once upfront (do not thrash live workers across models unless quota or hard errors require it). Park via reactive wakeup (`swarm_wait`) rather than polling `swarm status` or scheduling check timers. On user finish/convergence cues, stop spawning immediately, kill idle or overlapping workers, and finish remaining steps linearly.
+3. **Local Tool Discovery First:** Before falling back to interactive browser login flows or rebuilding a utility from scratch, check standard local config/source directories and existing user CLIs/bots/scripts (bounded search, never echoing credentials).
+4. **Repo Hygiene:** Never commit `.agents/` or personal workflow rule files to any repository unless explicitly requested; if creating a local `.agents/rules/workflow.md`, add `.agents/` to `.git/info/exclude`.

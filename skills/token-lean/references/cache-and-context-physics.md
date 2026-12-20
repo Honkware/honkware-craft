@@ -47,6 +47,7 @@ Use this three-tier ordering instead:
 | Dynamic timestamps/counters in system prompt | Invalidates offset 0 across every turn | Move per-turn metadata to the newest user/tool suffix |
 | Loading or removing MCP tools mid-session | Tool schemas sit ahead of messages in cache order | Fix the tool set before turn 1; keep optional MCP servers off |
 | Mid-session model or thinking-mode flips | Switches provider cache namespace | Pick the right model/effort upfront or reset at a clean handoff |
+| Over-spawning workers (`>4`) or switching worker models mid-flight | Multiplies coordinator polling turns and invalidates each worker's cached prefix | Cap concurrent workers at `3-4` on disjoint scopes and pin worker models once |
 | Reusing one chat across unrelated tasks | Carries stale dead prefix and degrades recall | Commit, write a short handoff, and open a new session |
 
 ## 4. Subagent context firewall break-even math
@@ -75,9 +76,10 @@ Tool schemas load ahead of conversation messages and get re-billed on every turn
 
 Long agent trajectories suffer from lost-in-the-middle drift and instruction decay well before token limits fill, commonly after ~16K-33K tokens of accumulated tool logs or ~40-50 turns.
 
-When approaching ~40 turns or crossing between independent milestones:
+When approaching ~40 turns, crossing between independent milestones, or hitting `>= 2` context compactions:
 
 1. Run `python3 "<SKILL_DIR>/scripts/context_profiler.py" --transcript "<session.jsonl>"` if diagnosing high burn.
-2. Verify current changes pass targeted tests and leave no half-applied edits.
-3. Write a compact handoff note (15 lines max): goal, modified files with changed symbol names, non-negotiable `MUST` / `MUST NOT` invariants in a table so compaction preserves them, remaining steps, and exact verification command.
-4. Start a fresh session with that handoff note so $P_1$ resets near zero.
+2. Skip re-reading bootstrap skills (such as `workflow-defaults`) after compaction if their rules are already summarized in context.
+3. Verify current changes pass targeted tests and leave no half-applied edits.
+4. Write a compact handoff note (15 lines max): goal, modified files with changed symbol names, non-negotiable `MUST` / `MUST NOT` invariants in a table so compaction preserves them, remaining steps, and exact verification command.
+5. Start a fresh session with that handoff note so $P_1$ resets near zero.
