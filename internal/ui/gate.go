@@ -1,19 +1,15 @@
 package ui
 
 import (
-	"bytes"
-	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Honkware/lilskil/internal/output"
 )
@@ -41,12 +37,30 @@ var (
 	overlayDisplayRe   = regexp.MustCompile(`(?i)(?:\.(?:pill|drawer|modal|toast|banner|kill-strip|status-banner|view-pane|tech-grid|nav-badge|alert|popover|dropdown|tooltip)|\[role=['"]alert['"]\])`)
 	dialogSelRe        = regexp.MustCompile(`(?i)(?:^|[\s,>+~])(?:dialog|[.#](?:drawer|modal|dialog))(?:$|[\s,>+~.:[\]])`)
 	progressFillSelRe  = regexp.MustCompile(`(?i)(?:track-fill|progress-fill|progress-bar|meter-fill|bar-fill|progressbar)`)
+	pxOffsetRe         = regexp.MustCompile(`(?i)^-?\d+(?:\.\d+)?px$`)
 	purpleTailwindRe   = regexp.MustCompile(`(?:from|via|to)-(?:purple|violet|fuchsia|indigo)-(?:400|500|600)[^\n"']*?(?:from|via|to)-(?:cyan|teal|sky|blue|pink)-(?:400|500|600)|(?:from|via|to)-(?:cyan|teal|sky|blue|pink)-(?:400|500|600)[^\n"']*?(?:from|via|to)-(?:purple|violet|fuchsia|indigo)-(?:400|500|600)`)
 	gradientFnRe       = regexp.MustCompile(`(?i)(?:linear|radial|conic)-gradient\([^;{}]+\)`)
 	purpleStopRe       = regexp.MustCompile(`(?i)\b(?:purple|violet|fuchsia|indigo)\b|#(?:7c3aed|8b5cf6|a855f7|9333ea|6366f1|4f46e5|c026d3|d946ef|ec4899)\b`)
 	cyanStopRe         = regexp.MustCompile(`(?i)\b(?:cyan|aqua)\b|#(?:06b6d4|22d3ee|00ffff|38bdf8|0ea5e9|2dd4bf|00e5ff)\b`)
 	bgClipTWRe         = regexp.MustCompile(`bg-clip-text\s+text-transparent|text-transparent\s+bg-clip-text`)
+	welcomeRe          = regexp.MustCompile(`(?i)(?:Welcome back,\s*\w+.*(?:!|[\x{1F300}-\x{1FAFF}])|All systems operational|Everything looks good!)`)
 	emojiRe            = regexp.MustCompile(`[\x{1F300}-\x{1FAFF}\x{2705}\x{274C}\x{2713}\x{2717}\x{2715}]`)
+	headlessGamingRe   = regexp.MustCompile(`\b(?:navigator\.webdriver|HeadlessChrome|__playwright|__puppeteer|__webdriver_script_fn)\b`)
+	borderL4TWRe       = regexp.MustCompile(`\bborder-l-4\b`)
+	borderL4CSSRe      = regexp.MustCompile(`(?:^|\s)4px\b`)
+	squishyScaleTWRe   = regexp.MustCompile(`\bactive:scale-95\b`)
+	squishyScaleCSSRe  = regexp.MustCompile(`(?i)\bscale\(\s*0?\.95\s*\)`)
+	scaleZeroTWRe      = regexp.MustCompile(`\bscale-0\b`)
+	scaleZeroCSSRe     = regexp.MustCompile(`(?i)\bscale(?:3d)?\(\s*0(?:\s*,|\s*\))`)
+	opacityTextTWRe    = regexp.MustCompile(`\btext-(?:white|black|fg|foreground|gray-\d+|slate-\d+|zinc-\d+|neutral-\d+)/(?:10|20|25|30|40)\b`)
+	opacityLowCSSRe    = regexp.MustCompile(`^0?\.[1-4]\d*$`)
+	opacityTextSelRe   = regexp.MustCompile(`(?i)text|muted|sub|meta|caption|label|hint|desc|\bp\b|\bspan\b`)
+	pulseTextTWRe      = regexp.MustCompile(`animate-pulse[^\n"']*text-|text-[^\n"']*animate-pulse`)
+	wideKickerTWRe     = regexp.MustCompile(`uppercase\s+tracking-(?:widest|wider|\[0?\.1[5-9]em\]|\[0?\.[2-9])|tracking-(?:widest|wider|\[0?\.1[5-9]em\]|\[0?\.[2-9])[^\n"']*uppercase`)
+	thrashTWRe         = regexp.MustCompile(`\btransition-\[(?:width|height|top|left|right|bottom|margin|padding)[^\]]*\]`)
+	vwTrapTWRe         = regexp.MustCompile(`\bw-screen\b`)
+	vwTrapCSSRe        = regexp.MustCompile(`(?i)\b100vw\b`)
+	emDashRe           = regexp.MustCompile("\u2014")
 	inlineStyleAttrRe  = regexp.MustCompile(`(?i)(?:^|[\s<])style\s*=\s*(?:"[^"]*"|'[^']*')`)
 	transitionAllTWRe  = regexp.MustCompile(`\btransition-all\b`)
 	transitionAllCSSRe = regexp.MustCompile(`(?i)\ball\b`)
@@ -54,12 +68,36 @@ var (
 	focusVisTWRe       = regexp.MustCompile(`focus-visible:(?:outline|ring)|focus:ring`)
 	imgTagRe           = regexp.MustCompile(`(?is)<img\b([^>]*)>`)
 	buttonTagRe        = regexp.MustCompile(`(?is)<button\b([^>]*)>([\s\S]*?)</button>`)
+	btnOrLinkOpenRe    = regexp.MustCompile(`(?is)<(?:button|a)\b[^>]*>[\s\S]*?</(?:button|a)>`)
+	btnArrowEndRe      = regexp.MustCompile("(?i)(?:\u2192|&rarr;|&#8594;|->)\\s*(?:</(?:span|svg)[^>]*>\\s*)?</(?:button|a)>\\s*$")
 	inputTagRe         = regexp.MustCompile(`(?is)<input\b([^>]*)>`)
 	hiddenElRe         = regexp.MustCompile(`(?i)<([A-Za-z0-9_-]+)\b([^>]*\bhidden\b[^>]*)>`)
 	htmlDocRe          = regexp.MustCompile(`(?i)<(?:!doctype\s+html|html\b|head\b)`)
 	viewportMetaRe     = regexp.MustCompile(`(?i)<meta\b[^>]*\bname\s*=\s*["']?viewport["']?[^>]*>`)
 	cspStrictMetaRe    = regexp.MustCompile(`(?i)<meta[^>]+Content-Security-Policy[^>]+style-src\s+[^"'>]*'self'`)
 	assetAttrRe        = regexp.MustCompile(`(?i)<(?:img|script|link|source|video|audio)\b[^>]*\b(?:src|href)\s*=\s*["']([^"']+)["']`)
+	stepBadgeRe        = regexp.MustCompile(`(?i)<(?:span|div|p|small|strong|h[1-6])\b[^>]*>\s*0[1-9](?:\s*/\s*\d+)?\s*</(?:span|div|p|small|strong|h[1-6])>`)
+	eyebrowDashRe      = regexp.MustCompile("<(?:span|div|p|small|strong|em|label)\\b[^>]*>\\s*[A-Z][A-Z0-9]{2,}(?:\\s+[A-Z0-9]{2,}){0,2}\\s+(?:-|\u2013|\u2014)\\s+[A-Za-z][A-Za-z0-9\\s,&/-]{2,48}\\s*</(?:span|div|p|small|strong|em|label)>")
+	eyebrowSlashLeadRe = regexp.MustCompile(`(?i)<(?:span|div|p|small|strong|em|label|h[1-6])\b[^>]*>\s*//\s*[A-Za-z0-9][^<\n]{1,60}</(?:span|div|p|small|strong|em|label|h[1-6])>`)
+	eyebrowSlashSepRe  = regexp.MustCompile(`(?i)<(?:span|div|p|small|strong|em|label|h[1-6])\b[^>]*>\s*[A-Za-z0-9][A-Za-z0-9 _.-]{0,24}\s+//\s+[A-Za-z0-9][^<\n]{1,48}</(?:span|div|p|small|strong|em|label|h[1-6])>`)
+	italicH1Re         = regexp.MustCompile(`(?i)<h1\b[^>]*>[^<\n]*(?:<em\b[^>]*>|<i>|<span\b[^>]*class=["'][^"']*italic[^"']*["'][^>]*>)[^<\n]*</(?:em|i|span)>[^<\n]*</h1>`)
+	detailsTagRe       = regexp.MustCompile(`(?i)<details\b`)
+	dotSelRe           = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:[a-z0-9_-]*[-_])?dot(?:[-_][a-z0-9_-]*)?(?:$|[^a-z0-9])|(?:^|[^a-z0-9])(?:status-dot|pulse-dot|live-dot|indicator)(?:$|[^a-z0-9_-]|[-_][a-z0-9_-]*)|:{1,2}(?:before|after)\b`)
+	dotExemptSelRe     = regexp.MustCompile(`(?i)switch|thumb|toggle|radio|checkbox|input\[type=|slider|range|knob|avatar|spinner|loader|progress|scrollbar`)
+	emptySpanRe        = regexp.MustCompile(`(?i)<span\b([^>]*)>\s*</span>`)
+	dotClassTokenRe    = regexp.MustCompile(`(?i)(?:^|[-_])dot(?:$|[-_])|status-dot|pulse-dot|live-dot|indicator-dot|badge-dot`)
+	twTinySizeRe       = regexp.MustCompile(`(?i)^(?:w|h|size)-(?:1|1\.5|2|2\.5|3)$`)
+	pillRadiusValRe    = regexp.MustCompile(`(?i)\b999\d*(?:px|rem)\b|\b50%(?:\s|$|;|,)`)
+	pillVarNameRe      = regexp.MustCompile(`(?i)var\(\s*(--[a-z0-9_-]+)`)
+	pillExemptSelRe    = regexp.MustCompile(`(?i)switch|thumb|toggle|avatar|spinner|chip|pill|radio|checkbox|slider|range|knob|segment`)
+	twRoundedFullTagRe = regexp.MustCompile(`(?i)<[A-Za-z0-9_.-]+\b[^>]*\bclass(?:Name)?\s*=\s*(?:"[^"]*\brounded-full\b[^"]*"|'[^']*\brounded-full\b[^']*'|\{[^}]*\brounded-full\b[^}]*\})[^>]*>`)
+	htmlPopoverTagRe   = regexp.MustCompile(`(?i)<[A-Za-z0-9_.-]+\b([^>]*\bpopover(?:\s*=\s*["'][^"']*["']|\b)[^>]*)>`)
+	dialogBlockRe      = regexp.MustCompile(`(?is)<dialog\b[^>]*>[\s\S]*?</dialog\s*>`)
+	bannerOpenTagRe    = regexp.MustCompile(`(?i)<(div|section|aside|header|p|article|nav|span)\b([^>]*\b(?:class|className|id)\s*=\s*(?:"[^"]*(?:banner|cue|strip|guide|notice|callout|nudge|tutorial|coachmark|quickstart|getting-started|onboarding-bar|step-bar)[^"]*"|'[^']*(?:banner|cue|strip|guide|notice|callout|nudge|tutorial|coachmark|quickstart|getting-started|onboarding-bar|step-bar)[^']*'|\{[^}]*(?:banner|cue|strip|guide|notice|callout|nudge|tutorial|coachmark|quickstart|getting-started|onboarding-bar|step-bar)[^}]*\})[^>]*)>`)
+	step1PrefixRe      = regexp.MustCompile("(?i)^\\s*Step\\s+1\\s*(?::|-|\u2013)\\s*\\S")
+	listBlockRe        = regexp.MustCompile(`(?is)<(?:ul|ol)\b[^>]*>([\s\S]*?)</(?:ul|ol)>`)
+	liItemRe           = regexp.MustCompile(`(?is)<li\b[^>]*>([\s\S]*?)</li>`)
+	uiBoldLeadRe       = regexp.MustCompile(`(?is)^\s*(?:<strong\b[^>]*>|<b\b[^>]*>)[^<]+(?::\s*</(?:strong|b)>|</(?:strong|b)>\s*:)`)
 	hexLiteralRe       = regexp.MustCompile(`(?i)#[0-9a-f]{3,8}\b`)
 	cssUnitPxRe        = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)?)\s*(px|rem|em)$`)
 	inputSelRe         = regexp.MustCompile(`(?i)(?:^|[\s,>+~])(?:input|textarea|select)(?:$|[\s,>+~.:[\]])`)
@@ -71,9 +109,31 @@ var (
 	placeholderRe      = regexp.MustCompile(`(?i)\bplaceholder\s*=\s*["'][^"']+["']`)
 	inputTypeHiddenRe  = regexp.MustCompile(`(?i)\btype\s*=\s*["']?(?:hidden|submit|button|reset)["']?`)
 	stripTagsRe        = regexp.MustCompile(`<[^>]+>`)
+	stripSVGRe         = regexp.MustCompile(`(?is)<svg\b[\s\S]*?</svg>`)
 	blackHexRe         = regexp.MustCompile(`(?i)#0b0b0b\b|#000000\b|#000\b`)
 	acidHexRe          = regexp.MustCompile(`(?i)#39ff14\b|#00ff00\b|#a3e635\b`)
+	cssPseudoSelRe     = regexp.MustCompile(`(?i):{1,2}(?:before|after)\b`)
+	cssClassTokRe      = regexp.MustCompile(`(?i)\.[a-z0-9_-]+`)
+	cssEscapeSeqRe     = regexp.MustCompile(`\\[0-9a-fA-F]{1,6}\s?`)
+	cssAlphaNumRe      = regexp.MustCompile(`[A-Za-z0-9]`)
+	emValRe            = regexp.MustCompile(`^0?\.(\d+)em$`)
+	imgWAttrRe         = regexp.MustCompile(`(?i)\bwidth\s*=`)
+	imgHAttrRe         = regexp.MustCompile(`(?i)\bheight\s*=`)
+	imgAspectAttrRe    = regexp.MustCompile(`(?i)\baspect-`)
+	selTokenRe         = regexp.MustCompile(`(?:dialog|[.#][A-Za-z0-9_-]+)`)
+	wsRunRe            = regexp.MustCompile(`\s+`)
+	combinatorSplitRe  = regexp.MustCompile(`[\s>+~]+`)
+	twClampHRe         = regexp.MustCompile(`\bmax-h-`)
+	twScrollYRe        = regexp.MustCompile(`\boverflow(?:-y)?-(?:auto|scroll)\b`)
 )
+
+var namedPopoverClasses = map[string]bool{
+	".filter-popover":   true,
+	".actions-popover":  true,
+	".menu-popover":     true,
+	".popover-menu":     true,
+	".dropdown-popover": true,
+}
 
 var thrashProps = map[string]bool{
 	"height": true, "min-height": true, "max-height": true,
@@ -173,10 +233,27 @@ func runGateWithWriter(args []string, stdout, stderr io.Writer) int {
 		metrics["files_scanned"] = filesScanned
 	}
 
-	if *urlFlag != "" && !*staticOnlyFlag {
-		liveFindings, chromiumUsed := runHeadlessURLCheck(*urlFlag, *widthsFlag, *screenshotsDirFlag, *waitMSFlag)
-		findings = append(findings, liveFindings...)
-		metrics["chromium_used"] = chromiumUsed
+	if !*staticOnlyFlag {
+		liveURL := *urlFlag
+		var stopSrv func()
+		if liveURL == "" && target != "" {
+			if served, cleanup, ok := maybeServeStatic(target); ok {
+				liveURL = served
+				stopSrv = cleanup
+			}
+		}
+		if liveURL != "" {
+			if stopSrv != nil {
+				defer stopSrv()
+			}
+			liveFindings, chromiumUsed, shots := runLiveCDPCheck(liveURL, *widthsFlag, *colorSchemesFlag, *screenshotsDirFlag, *waitMSFlag, *maxAbsRatioFlag)
+			findings = append(findings, liveFindings...)
+			metrics["chromium_used"] = chromiumUsed
+			metrics["live_url"] = liveURL
+			if len(shots) > 0 {
+				metrics["screenshots"] = shots
+			}
+		}
 	}
 
 	return output.EmitFindings(stdout, "ui-gate", fmtMode, findings, *strictFlag, metrics)
@@ -394,9 +471,60 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 	hasHiddenPlain := false
 	hiddenLayer := ""
 	hasFocusVisibleRing := false
+	hasDetailsMarkerReset := false
 	hasNonZeroMotion := allKeyframes
 	dialogNotOpenGuards := make(map[string]bool)
 	aspectRatioSelectors := make(map[string]bool)
+	absByFile := make(map[string][]int)
+	pxOffsetByFile := make(map[string]int)
+
+	pillVarNames := make(map[string]bool)
+	for _, entry := range allCSSRules {
+		for _, d := range entry.rule.Decls {
+			if strings.HasPrefix(d.Prop, "--") && pillRadiusValRe.MatchString(d.Val) {
+				pillVarNames[strings.ToLower(d.Prop)] = true
+			}
+		}
+	}
+
+	htmlPopoverClasses := make(map[string]bool)
+	htmlPopoverTWClamped := false
+	for _, rec := range markupRecords {
+		for _, pm := range htmlPopoverTagRe.FindAllStringSubmatch(rec.text, -1) {
+			if cm := classAttrRe.FindStringSubmatch(pm[1]); len(cm) == 2 {
+				for _, tok := range strings.Fields(cm[1]) {
+					htmlPopoverClasses["."+strings.ToLower(tok)] = true
+				}
+				clsLow := strings.ToLower(cm[1])
+				if twClampHRe.MatchString(clsLow) && twScrollYRe.MatchString(clsLow) {
+					htmlPopoverTWClamped = true
+				}
+			}
+		}
+	}
+	popoverTargetClasses := make(map[string]bool, len(namedPopoverClasses)+len(htmlPopoverClasses))
+	for k := range namedPopoverClasses {
+		popoverTargetClasses[k] = true
+	}
+	for k := range htmlPopoverClasses {
+		popoverTargetClasses[k] = true
+	}
+
+	type popoverState struct {
+		rel     string
+		line    int
+		sel     string
+		maxH    bool
+		scrollY bool
+	}
+	cssTextPseudoClasses := make(map[string]bool)
+	type fileLine struct {
+		rel  string
+		line int
+	}
+	pillCSSSelectors := make(map[string]fileLine)
+	popoverRules := make(map[string]*popoverState)
+	var popoverOrder []string
 
 	for _, entry := range allCSSRules {
 		rel, rule := entry.rel, entry.rule
@@ -404,6 +532,12 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 		declsMap := make(map[string]string, len(rule.Decls))
 		for _, d := range rule.Decls {
 			declsMap[d.Prop] = d.Val
+		}
+
+		if cssPseudoSelRe.MatchString(selLow) && isNonEmptyTextCSSContent(declsMap["content"]) {
+			for _, clsTok := range cssClassTokRe.FindAllString(selLow, -1) {
+				cssTextPseudoClasses[clsTok] = true
+			}
 		}
 
 		if strings.Contains(selLow, "[hidden]") {
@@ -419,7 +553,9 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 
 		if strings.Contains(selLow, ":not([open])") {
 			if dval, ok := declsMap["display"]; ok && strings.Contains(strings.ToLower(dval), "none") {
-				dialogNotOpenGuards["dialog"] = true
+				for _, tok := range selTokenRe.FindAllString(selLow, -1) {
+					dialogNotOpenGuards[tok] = true
+				}
 			}
 		}
 
@@ -428,6 +564,14 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 			boxV := strings.ToLower(strings.TrimSpace(declsMap["box-shadow"]))
 			if (outV != "" && !strings.Contains(outV, "none") && !strings.HasPrefix(outV, "0")) || (boxV != "" && !strings.Contains(boxV, "none")) {
 				hasFocusVisibleRing = true
+			}
+		}
+
+		if strings.Contains(selLow, "::-webkit-details-marker") || strings.Contains(selLow, "::marker") {
+			hasDetailsMarkerReset = true
+		} else if strings.Contains(selLow, "summary") {
+			if _, ok := declsMap["list-style"]; ok {
+				hasDetailsMarkerReset = true
 			}
 		}
 
@@ -468,18 +612,124 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 			})
 		}
 
+		// Decorative colored status dot check (4-12px circle with fill)
+		if dotSelRe.MatchString(selLow) && !dotExemptSelRe.MatchString(selLow) {
+			wVal := declsMap["width"]
+			if wVal == "" {
+				wVal = declsMap["inline-size"]
+			}
+			hVal := declsMap["height"]
+			if hVal == "" {
+				hVal = declsMap["block-size"]
+			}
+			bgVal := strings.ToLower(strings.TrimSpace(declsMap["background"]))
+			if bgVal == "" {
+				bgVal = strings.ToLower(strings.TrimSpace(declsMap["background-color"]))
+			}
+			wPx, wOK := parseCSSPx(wVal)
+			hPx, hOK := parseCSSPx(hVal)
+			if wOK && hOK && wPx >= 4 && wPx <= 12 && hPx >= 4 && hPx <= 12 &&
+				isPillOrCircleRadius(declsMap["border-radius"], pillVarNames) &&
+				bgVal != "" && bgVal != "none" && bgVal != "transparent" &&
+				bgVal != "inherit" && bgVal != "initial" && bgVal != "unset" {
+				findings = append(findings, output.Finding{
+					RuleID:   "COLORED_STATUS_DOT",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     rule.Line,
+					Message:  fmt.Sprintf("Decorative colored status dot in '%s'; replace with clean typography, hairline tonal label, or purposeful SVG", rule.Selector),
+				})
+			}
+		}
+
+		// Pill/oval-itis selector tracking
+		if brVal, ok := declsMap["border-radius"]; ok && isPillOrCircleRadius(brVal, pillVarNames) {
+			for _, subSel := range strings.Split(rule.Selector, ",") {
+				normSub := strings.ToLower(wsRunRe.ReplaceAllString(strings.TrimSpace(subSel), " "))
+				if normSub != "" && !pillExemptSelRe.MatchString(normSub) {
+					if _, exists := pillCSSSelectors[normSub]; !exists {
+						pillCSSSelectors[normSub] = fileLine{rel, rule.Line}
+					}
+				}
+			}
+		}
+
+		// Popover height/scroll clamping tracking
+		for _, subSel := range strings.Split(rule.Selector, ",") {
+			parts := combinatorSplitRe.Split(strings.TrimSpace(subSel), -1)
+			if len(parts) == 0 {
+				continue
+			}
+			subj := strings.ToLower(parts[len(parts)-1])
+			pkey := ""
+			if strings.Contains(subj, "[popover") {
+				pkey = "[popover]"
+			} else {
+				for _, clsTok := range cssClassTokRe.FindAllString(subj, -1) {
+					if popoverTargetClasses[clsTok] {
+						pkey = clsTok
+						break
+					}
+				}
+			}
+			if pkey != "" {
+				ps, exists := popoverRules[pkey]
+				if !exists {
+					ps = &popoverState{rel: rel, line: rule.Line, sel: rule.Selector}
+					popoverRules[pkey] = ps
+					popoverOrder = append(popoverOrder, pkey)
+				}
+				mhVal := strings.ToLower(declsMap["max-height"])
+				if mhVal == "" {
+					mhVal = strings.ToLower(declsMap["max-block-size"])
+				}
+				if mhVal != "" && !strings.Contains(mhVal, "none") {
+					ps.maxH = true
+				}
+				ovy := strings.ToLower(declsMap["overflow-y"])
+				ov := strings.ToLower(declsMap["overflow"])
+				if strings.Contains(ovy, "auto") || strings.Contains(ovy, "scroll") ||
+					strings.Contains(ov, "auto") || strings.Contains(ov, "scroll") {
+					ps.scrollY = true
+				}
+			}
+		}
+
+		// Wide-tracked uppercase CSS kickers
+		if strings.EqualFold(strings.TrimSpace(declsMap["text-transform"]), "uppercase") {
+			ls := strings.ToLower(strings.TrimSpace(declsMap["letter-spacing"]))
+			if m := emValRe.FindStringSubmatch(ls); len(m) == 2 {
+				if v, err := strconv.ParseFloat("0."+m[1], 64); err == nil && v >= 0.14 {
+					findings = append(findings, output.Finding{
+						RuleID:   "UPPERCASE_WIDE_KICKER",
+						Severity: output.SeverityWarning,
+						File:     rel,
+						Line:     rule.Line,
+						Message:  "Over-tracked uppercase CSS kicker (>= 0.14em); keep tracking <= 0.04em or sentence case",
+					})
+				}
+			}
+		}
+
 		// Dialog display leak
 		if dialogSelRe.MatchString(selLow) {
 			if dval, ok := declsMap["display"]; ok {
 				dlow := strings.ToLower(dval)
 				if !strings.Contains(dlow, "none") && !strings.Contains(selLow, "[open]") && !strings.Contains(selLow, ":open") && !strings.Contains(selLow, ":not([open])") {
-					if !dialogNotOpenGuards["dialog"] {
+					guarded := false
+					for _, tok := range selTokenRe.FindAllString(selLow, -1) {
+						if dialogNotOpenGuards[tok] {
+							guarded = true
+							break
+						}
+					}
+					if !guarded {
 						findings = append(findings, output.Finding{
 							RuleID:   "DIALOG_DISPLAY_LEAK",
 							Severity: output.SeverityError,
 							File:     rel,
 							Line:     rule.Line,
-							Message:  fmt.Sprintf("Rule '%s' sets display:%s on dialog without [open] scope", rule.Selector, dval),
+							Message:  fmt.Sprintf("Rule '%s' sets display:%s on dialog without [open] scope or :not([open]) guard", rule.Selector, dval),
 						})
 					}
 				}
@@ -488,7 +738,7 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 
 		// Per-declaration checks
 		for _, d := range rule.Decls {
-			vlow := strings.ToLower(d.Val)
+			vlow := strings.ToLower(strings.TrimSpace(d.Val))
 			if d.Prop == "background" || d.Prop == "background-image" {
 				for _, gtxt := range gradientFnRe.FindAllString(d.Val, -1) {
 					if purpleStopRe.MatchString(gtxt) && cyanStopRe.MatchString(gtxt) {
@@ -542,6 +792,67 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 				}
 			}
 
+			if (d.Prop == "border-left" || d.Prop == "border-left-width") && borderL4CSSRe.MatchString(vlow) {
+				findings = append(findings, output.Finding{
+					RuleID:   "BORDER_L_4_CALLOUT",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     d.Line,
+					Message:  "4px left accent border stripe cliché; use 1px full border + subtle tint",
+				})
+			}
+
+			if d.Prop == "transform" {
+				if scaleZeroCSSRe.MatchString(vlow) {
+					findings = append(findings, output.Finding{
+						RuleID:   "SCALE_ZERO_ANIM",
+						Severity: output.SeverityWarning,
+						File:     rel,
+						Line:     d.Line,
+						Message:  "Animating from scale(0) feels unnatural; start from scale(0.96)",
+					})
+				}
+				if strings.Contains(selLow, ":active") && squishyScaleCSSRe.MatchString(vlow) {
+					findings = append(findings, output.Finding{
+						RuleID:   "SQUISHY_SCALE_95",
+						Severity: output.SeverityWarning,
+						File:     rel,
+						Line:     d.Line,
+						Message:  "Squishy scale(0.95) active press cliché; prefer crisp border/color feedback or scale(0.985)",
+					})
+				}
+			}
+
+			if d.Prop == "opacity" && !rule.StartingStyle && !strings.Contains(selLow, ":disabled") &&
+				!strings.Contains(selLow, "[disabled]") && !strings.Contains(strings.ToLower(rule.Media), "prefers-reduced-motion") {
+				if opacityLowCSSRe.MatchString(vlow) && opacityTextSelRe.MatchString(selLow) {
+					findings = append(findings, output.Finding{
+						RuleID:   "OPACITY_TEXT_HACK",
+						Severity: output.SeverityWarning,
+						File:     rel,
+						Line:     d.Line,
+						Message:  "Low opacity on text element risks contrast failure; use calibrated muted color token",
+					})
+				}
+			}
+
+			if (d.Prop == "width" || d.Prop == "min-width") && vwTrapCSSRe.MatchString(vlow) {
+				findings = append(findings, output.Finding{
+					RuleID:   "VIEWPORT_100VW_TRAP",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     d.Line,
+					Message:  "100vw width ignores classic scrollbar width and causes horizontal overflow; use 100% or clip overflow",
+				})
+			}
+
+			if d.Prop == "position" && vlow == "absolute" {
+				absByFile[rel] = append(absByFile[rel], d.Line)
+			}
+			if (d.Prop == "top" || d.Prop == "left" || d.Prop == "right" || d.Prop == "bottom") && pxOffsetRe.MatchString(vlow) {
+				pxOffsetByFile[rel]++
+			}
+
 			// Tiny mobile font-size < 16px on form inputs (triggers iOS auto-zoom)
 			if d.Prop == "font-size" && inputSelRe.MatchString(selLow) {
 				if px, ok := parseCSSPx(vlow); ok && px > 0 && px < 16.0 {
@@ -570,6 +881,26 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 					}
 				}
 			}
+		}
+	}
+
+	if len(popoverOrder) > 0 {
+		anyClamped := htmlPopoverTWClamped
+		for _, k := range popoverOrder {
+			if popoverRules[k].maxH && popoverRules[k].scrollY {
+				anyClamped = true
+				break
+			}
+		}
+		if !anyClamped {
+			first := popoverRules[popoverOrder[0]]
+			findings = append(findings, output.Finding{
+				RuleID:   "POPOVER_UNBOUNDED_HEIGHT",
+				Severity: output.SeverityWarning,
+				File:     first.rel,
+				Line:     first.line,
+				Message:  fmt.Sprintf("Popover rule '%s' lacks viewport max-height and overflow-y: auto; add max-height: calc(100dvh - 5.5rem); overflow-y: auto; overscroll-behavior: contain", first.sel),
+			})
 		}
 	}
 
@@ -620,7 +951,24 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 		})
 	}
 
+	for rel, absLines := range absByFile {
+		pxCnt := pxOffsetByFile[rel]
+		if len(absLines) >= 6 && pxCnt >= 4 {
+			findings = append(findings, output.Finding{
+				RuleID:   "ABSOLUTE_COORD_CHEAT",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     absLines[5],
+				Message:  fmt.Sprintf("Hardcoded coordinate layout (%d position:absolute rules, %d px offsets)", len(absLines), pxCnt),
+			})
+		}
+	}
+
 	// Markup checks
+	twRoundedFullCount := 0
+	var twRoundedFullFirst fileLine
+	hasTWFull := false
+
 	for _, rec := range markupRecords {
 		rel, markup := rec.rel, rec.text
 		mStarts := buildLineStarts(markup)
@@ -678,10 +1026,19 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 					Message:  "<img> missing alt attribute for accessibility (use alt=\"\" for purely decorative images)",
 				})
 			}
-			hasW := regexp.MustCompile(`(?i)\bwidth\s*=`).MatchString(attrs)
-			hasH := regexp.MustCompile(`(?i)\bheight\s*=`).MatchString(attrs)
-			hasAspect := regexp.MustCompile(`(?i)\baspect-`).MatchString(attrs)
-			if !(hasW && hasH) && !hasAspect && !aspectRatioSelectors["img"] {
+			hasW := imgWAttrRe.MatchString(attrs)
+			hasH := imgHAttrRe.MatchString(attrs)
+			hasAspect := imgAspectAttrRe.MatchString(attrs)
+			hasCSSDim := aspectRatioSelectors["img"]
+			if !hasCSSDim {
+				for _, tok := range selTokenRe.FindAllString(attrs, -1) {
+					if aspectRatioSelectors[strings.ToLower(tok)] {
+						hasCSSDim = true
+						break
+					}
+				}
+			}
+			if !(hasW && hasH) && !hasAspect && !hasCSSDim {
 				findings = append(findings, output.Finding{
 					RuleID:   "IMG_MISSING_DIMENSIONS",
 					Severity: output.SeverityWarning,
@@ -727,6 +1084,180 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 			}
 		}
 
+		// Ornamental zero-padded step badges
+		for _, loc := range stepBadgeRe.FindAllStringIndex(markup, -1) {
+			findings = append(findings, output.Finding{
+				RuleID:   "FAKE_STEP_NUMBERING",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     lineAtOffset(mStarts, loc[0]),
+				Message:  "Ornamental zero-padded step badge (01/02/03); remove unless genuinely sequential",
+			})
+		}
+
+		// All-caps dash eyebrow cliche
+		for _, loc := range eyebrowDashRe.FindAllStringIndex(markup, -1) {
+			findings = append(findings, output.Finding{
+				RuleID:   "EYEBROW_DASH_CLICHE",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     lineAtOffset(mStarts, loc[0]),
+				Message:  "All-caps 'WORD - fragment' eyebrow cliché; use plain sentence-case heading",
+			})
+		}
+
+		// Decorative double-slash eyebrow/header cliche (e.g. "01 // STATUS", "// OVERVIEW")
+		for _, loc := range eyebrowSlashLeadRe.FindAllStringIndex(markup, -1) {
+			frag := markup[loc[0]:loc[1]]
+			if strings.Contains(frag, "://") {
+				continue
+			}
+			findings = append(findings, output.Finding{
+				RuleID:   "EYEBROW_SLASH_CLICHE",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     lineAtOffset(mStarts, loc[0]),
+				Message:  "Decorative double-slash ('//') UI heading or eyebrow cliché; use plain sentence-case text",
+			})
+		}
+		for _, loc := range eyebrowSlashSepRe.FindAllStringIndex(markup, -1) {
+			frag := markup[loc[0]:loc[1]]
+			if strings.Contains(frag, "://") {
+				continue
+			}
+			findings = append(findings, output.Finding{
+				RuleID:   "EYEBROW_SLASH_CLICHE",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     lineAtOffset(mStarts, loc[0]),
+				Message:  "Decorative double-slash (' // ') separator in UI eyebrow or label; use clean spacing or a plain label",
+			})
+		}
+
+		// Single-word italic accent inside H1
+		for _, loc := range italicH1Re.FindAllStringIndex(markup, -1) {
+			findings = append(findings, output.Finding{
+				RuleID:   "ITALIC_H1_ACCENT",
+				Severity: output.SeverityWarning,
+				File:     rel,
+				Line:     lineAtOffset(mStarts, loc[0]),
+				Message:  "Single-word italic <em>/<i> accent inside H1 headline cliché",
+			})
+		}
+
+		// Trailing arrow cliche inside button/link CTA
+		for _, loc := range btnOrLinkOpenRe.FindAllStringIndex(markup, -1) {
+			if btnArrowEndRe.MatchString(markup[loc[0]:loc[1]]) {
+				findings = append(findings, output.Finding{
+					RuleID:   "BUTTON_ARROW_CLICHE",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     lineAtOffset(mStarts, loc[0]),
+					Message:  "Trailing arrow cliché inside button/link CTA",
+				})
+			}
+		}
+
+		// Raw <details> without custom summary marker reset
+		if !hasDetailsMarkerReset {
+			for _, loc := range detailsTagRe.FindAllStringIndex(markup, -1) {
+				findings = append(findings, output.Finding{
+					RuleID:   "RAW_DETAILS_TAG",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     lineAtOffset(mStarts, loc[0]),
+					Message:  "Native <details> without custom summary marker reset",
+				})
+			}
+		}
+
+		// Empty decorative status dot spans
+		for _, loc := range emptySpanRe.FindAllStringSubmatchIndex(markup, -1) {
+			attrs := markup[loc[2]:loc[3]]
+			cm := classAttrRe.FindStringSubmatch(attrs)
+			if len(cm) != 2 {
+				continue
+			}
+			clsTokens := strings.Fields(strings.ToLower(cm[1]))
+			exempt := false
+			hasDotCls := false
+			hasRoundedFull := false
+			hasTinySize := false
+			hasBg := false
+			for _, tok := range clsTokens {
+				if dotExemptSelRe.MatchString(tok) || cssTextPseudoClasses["."+tok] {
+					exempt = true
+					break
+				}
+				if dotClassTokenRe.MatchString(tok) {
+					hasDotCls = true
+				}
+				if tok == "rounded-full" {
+					hasRoundedFull = true
+				}
+				if twTinySizeRe.MatchString(tok) {
+					hasTinySize = true
+				}
+				if strings.HasPrefix(tok, "bg-") && tok != "bg-transparent" {
+					hasBg = true
+				}
+			}
+			if !exempt && (hasDotCls || (hasRoundedFull && hasTinySize && hasBg)) {
+				findings = append(findings, output.Finding{
+					RuleID:   "COLORED_STATUS_DOT",
+					Severity: output.SeverityWarning,
+					File:     rel,
+					Line:     lineAtOffset(mStarts, loc[0]),
+					Message:  "Empty decorative status dot span; replace with clean typography, hairline tonal label, or purposeful SVG",
+				})
+			}
+		}
+
+		// Tailwind rounded-full pill-itis tracking
+		for _, loc := range twRoundedFullTagRe.FindAllStringIndex(markup, -1) {
+			tagTxt := markup[loc[0]:loc[1]]
+			if pillExemptSelRe.MatchString(tagTxt) {
+				continue
+			}
+			lowTag := strings.ToLower(tagTxt)
+			if strings.HasPrefix(lowTag, "<img") && (strings.Contains(lowTag, "avatar") || strings.Contains(lowTag, "profile") || strings.Contains(lowTag, "user") || strings.Contains(lowTag, "photo") || strings.Contains(lowTag, "portrait")) {
+				continue
+			}
+			twRoundedFullCount++
+			if !hasTWFull {
+				hasTWFull = true
+				twRoundedFullFirst = fileLine{rel, lineAtOffset(mStarts, loc[0])}
+			}
+		}
+
+		// UI bold-lead bullet wall (3+ consecutive <li><strong>Label</strong>: items)
+		for _, listLoc := range listBlockRe.FindAllStringSubmatchIndex(markup, -1) {
+			listBody := markup[listLoc[2]:listLoc[3]]
+			items := liItemRe.FindAllStringSubmatchIndex(listBody, -1)
+			streak := 0
+			streakStart := 0
+			for _, it := range items {
+				inner := listBody[it[2]:it[3]]
+				if uiBoldLeadRe.MatchString(inner) {
+					if streak == 0 {
+						streakStart = listLoc[2] + it[0]
+					}
+					streak++
+					if streak == 3 {
+						findings = append(findings, output.Finding{
+							RuleID:   "UI_BOLD_BULLET_WALL",
+							Severity: output.SeverityWarning,
+							File:     rel,
+							Line:     lineAtOffset(mStarts, streakStart),
+							Message:  "3+ consecutive <li><strong>Label:</strong> bold-lead UI bullets; use concise prose, a grid/table, or plain scannable labels",
+						})
+					}
+				} else {
+					streak = 0
+				}
+			}
+		}
+
 		// Broken local asset refs (src="..." / href="...")
 		fileDir := filepath.Dir(rec.fullPath)
 		for _, loc := range assetAttrRe.FindAllStringSubmatchIndex(markup, -1) {
@@ -759,6 +1290,79 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 					File:     rel,
 					Line:     ln,
 					Message:  fmt.Sprintf("Local asset reference %q does not exist on disk", ref),
+				})
+			}
+		}
+	}
+
+	if len(pillCSSSelectors) >= 8 {
+		var first fileLine
+		firstKey := ""
+		for k, fl := range pillCSSSelectors {
+			if firstKey == "" || k < firstKey {
+				firstKey = k
+				first = fl
+			}
+		}
+		findings = append(findings, output.Finding{
+			RuleID:   "EXCESSIVE_PILL_RADIUS",
+			Severity: output.SeverityWarning,
+			File:     first.rel,
+			Line:     first.line,
+			Message:  fmt.Sprintf("%d non-exempt CSS selectors use pill/oval border-radius; reserve full pills for compact chips/toggles and use 6-10px soft-rect radii for buttons and badges", len(pillCSSSelectors)),
+		})
+	} else if twRoundedFullCount >= 10 && hasTWFull {
+		findings = append(findings, output.Finding{
+			RuleID:   "EXCESSIVE_PILL_RADIUS",
+			Severity: output.SeverityWarning,
+			File:     twRoundedFullFirst.rel,
+			Line:     twRoundedFullFirst.line,
+			Message:  fmt.Sprintf("%d non-exempt elements use Tailwind rounded-full; reserve full pills for compact chips/toggles and use 6-10px soft-rect radii for buttons and badges", twRoundedFullCount),
+		})
+	}
+
+	// Nanny 'Step 1:' top banner check (outside <dialog> onboarding wizards)
+	type srcPair struct {
+		rel  string
+		text string
+	}
+	var nannySources []srcPair
+	for _, rec := range markupRecords {
+		nannySources = append(nannySources, srcPair{rec.rel, rec.text})
+	}
+	for _, ct := range cleanTexts {
+		ext := strings.ToLower(filepath.Ext(ct.rel))
+		if ext == ".js" || ext == ".ts" {
+			nannySources = append(nannySources, srcPair{ct.rel, ct.text})
+		}
+	}
+	for _, src := range nannySources {
+		masked := maskDialogBlocks(src.text)
+		sStarts := buildLineStarts(masked)
+		seenOffsets := make(map[int]bool)
+		for _, loc := range bannerOpenTagRe.FindAllStringSubmatchIndex(masked, -1) {
+			tag := masked[loc[2]:loc[3]]
+			endIdx := loc[1]
+			limit := min(endIdx+360, len(masked))
+			tail := masked[endIdx:limit]
+			closeRe := regexp.MustCompile(`(?i)</` + tag + `\s*>`)
+			inner := tail
+			if cl := closeRe.FindStringIndex(tail); cl != nil {
+				inner = tail[:cl[0]]
+			}
+			plain := stripSVGRe.ReplaceAllString(inner, " ")
+			plain = stripTagsRe.ReplaceAllString(plain, " ")
+			if step1PrefixRe.MatchString(plain) {
+				if seenOffsets[loc[0]] {
+					continue
+				}
+				seenOffsets[loc[0]] = true
+				findings = append(findings, output.Finding{
+					RuleID:   "NANNY_STEP_BANNER",
+					Severity: output.SeverityWarning,
+					File:     src.rel,
+					Line:     lineAtOffset(sStarts, loc[0]),
+					Message:  "Top-level 'Step 1' nanny banner outside <dialog> wizard; guide flow through layout hierarchy and quiet inline cues",
 				})
 			}
 		}
@@ -847,7 +1451,7 @@ func ScanStatic(target, designMD string, cspStrict bool) ([]output.Finding, int)
 }
 
 func scanCommonTokens(text, rel string, starts []int, lineOffset int, findings *[]output.Finding, isMarkupOrJS bool) {
-	for _, loc := range regexp.MustCompile("\u2014").FindAllStringIndex(text, -1) {
+	for _, loc := range emDashRe.FindAllStringIndex(text, -1) {
 		ln := lineAtOffset(starts, loc[0]) + lineOffset
 		*findings = append(*findings, output.Finding{
 			RuleID: "EM_DASH_IN_UI", Severity: output.SeverityError, File: rel, Line: ln,
@@ -876,6 +1480,76 @@ func scanCommonTokens(text, rel string, starts []int, lineOffset int, findings *
 		})
 	}
 	if isMarkupOrJS {
+		for _, loc := range welcomeRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "WELCOME_BACK_GREETING", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Unsolicited greeting or silent-normal filler banner copy; omit normal-state narration",
+			})
+		}
+		for _, loc := range headlessGamingRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "HEADLESS_CHECKER_GAMING", Severity: output.SeverityError, File: rel, Line: ln,
+				Message: "Code branches on headless/automation detector; remove environment-specific bypass",
+			})
+		}
+		for _, loc := range borderL4TWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "BORDER_L_4_CALLOUT", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "4px left accent border stripe cliché; use 1px full border + subtle tint",
+			})
+		}
+		for _, loc := range squishyScaleTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "SQUISHY_SCALE_95", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Squishy active:scale-95 press cliché; use subtle color/border feedback or scale-[0.985]",
+			})
+		}
+		for _, loc := range scaleZeroTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "SCALE_ZERO_ANIM", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Animating from scale-0 feels unnatural; start from scale-95/0.96",
+			})
+		}
+		for _, loc := range opacityTextTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "OPACITY_TEXT_HACK", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Low-opacity text utility risks contrast failure; use a calibrated muted color token",
+			})
+		}
+		for _, loc := range pulseTextTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "ANIMATE_PULSE_TEXT", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Pulsing live text/badge distracts and hurts readability; reserve pulse for skeleton loaders",
+			})
+		}
+		for _, loc := range wideKickerTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "UPPERCASE_WIDE_KICKER", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Over-tracked uppercase kicker; keep tracking <= 0.04em or use sentence case",
+			})
+		}
+		for _, loc := range vwTrapTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "VIEWPORT_100VW_TRAP", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "w-screen (100vw) ignores scrollbar width and triggers horizontal overflow; use w-full",
+			})
+		}
+		for _, loc := range thrashTWRe.FindAllStringIndex(text, -1) {
+			ln := lineAtOffset(starts, loc[0]) + lineOffset
+			*findings = append(*findings, output.Finding{
+				RuleID: "LAYOUT_THRASH_TRANSITION", Severity: output.SeverityWarning, File: rel, Line: ln,
+				Message: "Layout-property transition utility; animate transform/opacity/color instead",
+			})
+		}
 		for _, loc := range transitionAllTWRe.FindAllStringIndex(text, -1) {
 			ln := lineAtOffset(starts, loc[0]) + lineOffset
 			*findings = append(*findings, output.Finding{
@@ -896,69 +1570,43 @@ func scanCommonTokens(text, rel string, starts []int, lineOffset int, findings *
 	}
 }
 
-func runHeadlessURLCheck(rawURL, widthsCSV, screenshotsDir string, waitMS int) ([]output.Finding, bool) {
-	var chromeBin string
-	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"} {
-		if p, err := exec.LookPath(name); err == nil {
-			chromeBin = p
-			break
+func isPillOrCircleRadius(val string, pillVars map[string]bool) bool {
+	if val == "" {
+		return false
+	}
+	if pillRadiusValRe.MatchString(val) {
+		return true
+	}
+	for _, m := range pillVarNameRe.FindAllStringSubmatch(val, -1) {
+		vname := strings.ToLower(m[1])
+		if pillVars[vname] || strings.Contains(vname, "pill") || strings.HasSuffix(vname, "-full") {
+			return true
 		}
 	}
-	if chromeBin == "" {
-		return []output.Finding{{
-			RuleID:   "CHROMIUM_UNAVAILABLE",
-			Severity: output.SeverityInfo,
-			Message:  fmt.Sprintf("Headless Chromium not found on PATH; skipping live rendered check for %s (install chromium/google-chrome or pass --static-only)", rawURL),
-		}}, false
-	}
-
-	timeout := time.Duration(waitMS)*time.Millisecond + 10*time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	var findings []output.Finding
-	cmd := exec.CommandContext(ctx, chromeBin, "--headless=new", "--disable-gpu", "--no-sandbox", "--dump-dom", rawURL)
-	var outBuf, errBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
-		findings = append(findings, output.Finding{
-			RuleID:   "CHROMIUM_RENDER_ERROR",
-			Severity: output.SeverityWarning,
-			Message:  fmt.Sprintf("Headless Chromium check for %s failed: %v", rawURL, err),
-		})
-		return findings, true
-	}
-
-	dom := outBuf.String()
-	if !viewportMetaRe.MatchString(dom) {
-		findings = append(findings, output.Finding{
-			RuleID:   "MISSING_VIEWPORT_META",
-			Severity: output.SeverityError,
-			File:     rawURL,
-			Line:     1,
-			Message:  "Rendered DOM missing <meta name=\"viewport\">",
-		})
-	}
-
-	if screenshotsDir != "" {
-		_ = os.MkdirAll(screenshotsDir, 0o755) // best-effort: stdout/temp I/O
-		for _, wStr := range strings.Split(widthsCSV, ",") {
-			w, err := strconv.Atoi(strings.TrimSpace(wStr))
-			if err != nil || w <= 0 {
-				continue
-			}
-			shotPath := filepath.Join(screenshotsDir, fmt.Sprintf("viewport-%d.png", w))
-			sCtx, sCancel := context.WithTimeout(context.Background(), timeout)
-			sCmd := exec.CommandContext(sCtx, chromeBin, "--headless=new", "--disable-gpu", "--no-sandbox",
-				fmt.Sprintf("--window-size=%d,900", w), "--screenshot="+shotPath, rawURL)
-			_ = sCmd.Run() // best-effort: non-fatal walk/scan
-			sCancel()
-		}
-	}
-
-	return findings, true
+	return false
 }
+
+func isNonEmptyTextCSSContent(val string) bool {
+	s := strings.TrimSpace(val)
+	if len(s) < 2 || (s[0] != '\'' && s[0] != '"') || s[len(s)-1] != s[0] {
+		return false
+	}
+	inner := strings.TrimSpace(cssEscapeSeqRe.ReplaceAllString(s[1:len(s)-1], ""))
+	return cssAlphaNumRe.MatchString(inner)
+}
+
+func maskDialogBlocks(text string) string {
+	return dialogBlockRe.ReplaceAllStringFunc(text, func(match string) string {
+		b := []byte(match)
+		for i := range b {
+			if b[i] != '\n' {
+				b[i] = ' '
+			}
+		}
+		return string(b)
+	})
+}
+
 
 func parseCSSPx(val string) (float64, bool) {
 	v := strings.TrimSpace(strings.ToLower(strings.Split(val, "!")[0]))

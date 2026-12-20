@@ -15,7 +15,7 @@ import (
 	"github.com/Honkware/lilskil/internal/validate"
 )
 
-const version = "4.0.0"
+const version = "4.1.0"
 
 func main() {
 	// Tune GC for short-lived CLI workloads to avoid unnecessary pause overhead.
@@ -130,10 +130,11 @@ func runCheck(args []string) int {
 	since := "auto"
 	uiPath := ""
 	strict := false
+	staticOnly := false
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "-h" || args[i] == "--help":
-			fmt.Println("usage: lilskil check [--repo DIR] [--since REV|auto] [--ui-path DIR] [--strict]")
+			fmt.Println("usage: lilskil check [--repo DIR] [--since REV|auto] [--ui-path DIR] [--static-only] [--strict]")
 			return 0
 		case args[i] == "--repo" && i+1 < len(args):
 			i++
@@ -150,6 +151,8 @@ func runCheck(args []string) int {
 			uiPath = args[i]
 		case strings.HasPrefix(args[i], "--ui-path="):
 			uiPath = strings.TrimPrefix(args[i], "--ui-path=")
+		case args[i] == "--static-only":
+			staticOnly = true
 		case args[i] == "--strict":
 			strict = true
 		}
@@ -179,7 +182,10 @@ func runCheck(args []string) int {
 
 	if uiPath != "" {
 		fmt.Println("\n=== 3. ANTI-SLOP UI GATE ===")
-		uiArgs := []string{"--path", uiPath, "--static-only"}
+		uiArgs := []string{"--path", uiPath}
+		if staticOnly {
+			uiArgs = append(uiArgs, "--static-only")
+		}
 		if strict {
 			uiArgs = append(uiArgs, "--strict")
 		}

@@ -31,14 +31,14 @@ Use `calibrate_repo.py` (`mode_hint`, `manifests`, `code`, `git`) to lock the op
 
 Writing temporary `/tmp/sota_gate_*.txt` files wastes two tool turns (`~40K-80K` cached input tokens per subagent), races across shared `/tmp` directories, and verifies file deletion rather than code quality. Run the entire tournament inside internal `<thought>` reasoning immediately before your first edit call:
 
-1. **Scope triage (`<= 30` LOC bypass):** If the change is cold config, CLI wiring, or a straightforward localized fix (`<= 30` LOC), skip candidate scoring and write 10-25 lines of direct stdlib code.
-2. **Pin versions or lock greenfield stack:** Read `calibrate_repo.py` manifests and lockfiles on brownfield repos so you never emit Pydantic v1 validators in a v2 repo, React 18 patterns in React 19, or Rust 2018 idioms in Rust 2024. On greenfield builds or unspecified frameworks/libraries, lock the language, runtime, storage, and minimal deps via `stack-selector` (`stack_probe.py --recommend "..."`). For non-trivial algorithms, storage engines, concurrency primitives, or numerical kernels, run 1-2 targeted search or repo queries when available to check 2025-2026 state of the art.
-3. **Reject Candidate 0 explicitly in `<thought>`:** Identify the reflexive training-distribution answer and name its concrete failure mode (cache-line pointer chasing, scan pollution, lock contention, allocation amplification, quadratic worst case, or representable invalid state).
-4. **Score 2-3 higher-ceiling candidates on three axes:**
-   - **Axis 1 - Proportionality & Invariant Tightness:** Does complexity match real `N`? Can invalid states be ruled out at compile or parse time via closed sum types, typestate, non-empty slices, branded IDs, or `STRICT` / `WITHOUT ROWID` tables so inner functions need zero defensive null/type checks?
-   - **Axis 2 - Mechanical & I/O Sympathy:** Count heap allocations, cache misses, pointer indirections, syscalls, lock acquisitions, and DB/network round-trips per item. Prefer one contiguous pass, SIMD/SWAR word scan, zero-copy slice, or set-based batch statement.
-   - **Axis 3 - Conceptual Compression:** Pick the design with the highest ratio of behavioral guarantees to lines of code that still reads top-to-bottom on a single screen without single-caller traits or wrapper structs.
-5. **Lock the Reference Oracle in `<thought>`:** Before editing, decide the 10-20 line naive reference function (`oracle_*`) and boundary vectors that tests will run against the fast implementation.
+1. Scope triage (`<= 30` LOC bypass): If the change is cold config, CLI wiring, or a straightforward localized fix (`<= 30` LOC), skip candidate scoring and write 10-25 lines of direct stdlib code.
+2. Pin versions or lock greenfield stack: Read `calibrate_repo.py` manifests and lockfiles on brownfield repos so you never emit Pydantic v1 validators in a v2 repo, React 18 patterns in React 19, or Rust 2018 idioms in Rust 2024. On greenfield builds or unspecified frameworks/libraries, lock the language, runtime, storage, and minimal deps via `stack-selector` (`stack_probe.py --recommend "..."`). For non-trivial algorithms, storage engines, concurrency primitives, or numerical kernels, run 1-2 targeted search or repo queries when available to check 2025-2026 state of the art.
+3. Reject Candidate 0 explicitly in `<thought>`: Identify the reflexive training-distribution answer and name its concrete failure mode (cache-line pointer chasing, scan pollution, lock contention, allocation amplification, quadratic worst case, or representable invalid state).
+4. Score 2-3 higher-ceiling candidates on three axes:
+   - Axis 1 - Proportionality & Invariant Tightness: Does complexity match real `N`? Can invalid states be ruled out at compile or parse time via closed sum types, typestate, non-empty slices, branded IDs, or `STRICT` / `WITHOUT ROWID` tables so inner functions need zero defensive null/type checks?
+   - Axis 2 - Mechanical & I/O Sympathy: Count heap allocations, cache misses, pointer indirections, syscalls, lock acquisitions, and DB/network round-trips per item. Prefer one contiguous pass, SIMD/SWAR word scan, zero-copy slice, or set-based batch statement.
+   - Axis 3 - Conceptual Compression: Pick the design with the highest ratio of behavioral guarantees to lines of code that still reads top-to-bottom on a single screen without single-caller traits or wrapper structs.
+5. Lock the Reference Oracle in `<thought>`: Before editing, decide the 10-20 line naive reference function (`oracle_*`) and boundary vectors that tests will run against the fast implementation.
 
 ## 4. 2026 Median-Prior vs. Frontier Mechanism Catalog
 
@@ -66,18 +66,18 @@ Writing temporary `/tmp/sota_gate_*.txt` files wastes two tool turns (`~40K-80K`
 
 Most tangled control flow is downstream of a weak data representation. Design memory layout and invariants before naming functions:
 
-1. **Write down cardinalities, lifetimes, and access ratios first:** Pin order-of-magnitude counts (`10^1` vs `10^7`), read/write skew, ownership lifetime (request-scoped arena vs long-lived state), and cache-line stride (`64 B`) before writing signatures.
-2. **Split hot columns from cold payloads (`SoA`):** When an inner scan inspects 8 bytes of metadata (`ts`, `flags`, `key_hash`) across `10^6` entries while cold formatting reads 200-byte strings on `0.1%` of hits, store hot fields in contiguous typed arrays and index cold records by `u32` handle.
-3. **Amortize boundary crossings via batching:** Replace `handle_one(x)` inside I/O, FFI, lock, or SQL loops with `handle_batch(xs: &[T])` or fixed-size streaming windows (`64 KiB - 4 MiB` byte buffers, `500-5,000` row SQL batches).
-4. **Push fallibility and boundary hygiene to the outer shell:** Normalize defaults, reject malformed inputs or garbled extracted text (`isCleanHumanText`), strip internal/binary keys (`*_base64`, `setting_*`) at API egress, and establish invariants in constructors/decoders so inner kernels stay branch-light and infallible.
+1. Write down cardinalities, lifetimes, and access ratios first: Pin order-of-magnitude counts (`10^1` vs `10^7`), read/write skew, ownership lifetime (request-scoped arena vs long-lived state), and cache-line stride (`64 B`) before writing signatures.
+2. Split hot columns from cold payloads (`SoA`): When an inner scan inspects 8 bytes of metadata (`ts`, `flags`, `key_hash`) across `10^6` entries while cold formatting reads 200-byte strings on `0.1%` of hits, store hot fields in contiguous typed arrays and index cold records by `u32` handle.
+3. Amortize boundary crossings via batching: Replace `handle_one(x)` inside I/O, FFI, lock, or SQL loops with `handle_batch(xs: &[T])` or fixed-size streaming windows (`64 KiB - 4 MiB` byte buffers, `500-5,000` row SQL batches).
+4. Push fallibility and boundary hygiene to the outer shell: Normalize defaults, reject malformed inputs or garbled extracted text (`isCleanHumanText`), strip internal/binary keys (`*_base64`, `setting_*`) at API egress, and establish invariants in constructors/decoders so inner kernels stay branch-light and infallible.
 
 ## 6. Deterministic Simulation Testing (DST) and Reference Oracles
 
 Whenever you implement a SOTA algorithm, concurrent state machine, custom binary layout, or novel hybrid (such as an inline `[u32; 4]` stack fast-path spilling to a sorted block, or a SIMD prefix filter feeding an exact verifier), prove correctness with TigerBeetle / FoundationDB-style discipline:
 
 1. **Abstract time, randomness, and I/O behind thin deterministic traits/parameters** when testing stateful or concurrent engines so a single `u64` PRNG seed reproduces any interleaving, packet drop, crash/restart, or clock skew deterministically in milliseconds.
-2. **Write a 15-line brute-force Reference Oracle inside tests:** Keep an unmistakably simple naive model (`BTreeMap`, `Vec` linear scan, exact FP64 accumulator) in the test module and assert parity against the optimized engine across:
+2. Write a 15-line brute-force Reference Oracle inside tests: Keep an unmistakably simple naive model (`BTreeMap`, `Vec` linear scan, exact FP64 accumulator) in the test module and assert parity against the optimized engine across:
    - Boundary shapes: `0`, `1`, `2`, exact block/ring capacity `-1 / 0 / +1`, all-identical keys, strictly sorted and reverse-sorted streams.
    - Domain hazards: `NaN` / `-0.0` / subnormals, multi-byte UTF-8 codepoints split across buffer boundaries, `u32`/`i64` wraparound, duplicate timestamps, partial writes, short-code negative matches (`UT`/`OR`/`IN`/`intern` against `Stuttgart`/`New York`/`Internal Tools`), and FTS5 punctuation (`C++`, `node.js`, `-flag`).
    - Seeded operation traces: `1,000-10,000` randomized `insert / get / evict / compact / step` operations asserting live structural invariants and exact oracle equivalence after every step (logging the failing `seed` on mismatch).
-3. **Document only the non-obvious invariant:** Zero tutorial comments; place a 1-3 line note on the exact bit layout, memory-ordering pair (`Acquire`/`Release`), complexity bound, or paper citation a maintainer cannot reconstruct at a glance.
+3. Document only the non-obvious invariant: Zero tutorial comments; place a 1-3 line note on the exact bit layout, memory-ordering pair (`Acquire`/`Release`), complexity bound, or paper citation a maintainer cannot reconstruct at a glance.

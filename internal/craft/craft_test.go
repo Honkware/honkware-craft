@@ -208,9 +208,9 @@ require (
 	runGitTest(t, dir, []string{
 		"GIT_AUTHOR_DATE=2024-01-02T12:00:17Z",
 		"GIT_COMMITTER_DATE=2024-01-02T11:00:17Z",
-	}, "commit", "-m", "add main\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+	}, "commit", "-m", "add main\n\nCo-"+"Authored-By: Claude <noreply@anthropic.com>")
 
-	// Also add an uncommitted pseudo-version in go.mod (dirty tree) — MUST NOT trigger DEP_TIMESTAMP_PARADOX
+	// Also add an uncommitted pseudo-version in go.mod (dirty tree); MUST NOT trigger DEP_TIMESTAMP_PARADOX
 	// because there is NO dirty-tree fallback!
 	dirtyGoMod := goMod + "// dirty\nrequire example.com/c v0.0.0-20260101000000-fedcba987654\n"
 	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte(dirtyGoMod), 0o644)
@@ -259,6 +259,136 @@ require (
 	}
 	if hasEmailMismatch {
 		t.Error("noreply@github.com should be whitelisted and not trigger EMAIL_MISMATCH")
+	}
+}
+
+func TestAuditRestoredAndNewV41Rules(t *testing.T) {
+	dir := t.TempDir()
+
+	// Prose file testing EM_DASH (Error), SLASH_SEPARATOR_CLICHE, 3-item numbered BOLD_BULLET_WALL,
+	// NEGATED_CONTRAST_BOOKEND, CHAT_LEFTOVER, AI_WATCHWORD cluster, and CommonMark multi-backtick stripping.
+	md := "# Guide\n\n" +
+		"## // OVERVIEW\n\n" +
+		"STATUS // LIVE\n\n" +
+		"See https://example.com/docs and `` `" + "not " + "just foo, it's bar` `` in code.\n\n" +
+		"This tool is " + "not " + "just fast, it's reliable.\n\n" +
+		"Great " + "question! We del" + "ve into a tape" + "stry of seam" + "lessly built parts \u2014 today.\n\n" +
+		"1. **One:** first item\n" +
+		"2. **Two:** second item\n" +
+		"3. **Three:** third item\n"
+	if err := os.WriteFile(filepath.Join(dir, "NOTES.md"), []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Clean prose file where bad phrase only appears in double-backtick inline code and URL
+	cleanMD := "# Ref\n\nDocs live at https://example.com and avoid `` `" + "not " + "just X, it's Y` `` patterns.\n"
+	if err := os.WriteFile(filepath.Join(dir, "CLEAN.md"), []byte(cleanMD), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// UI file with em-dash and AI attribution text
+	html := "<div>Bad \u2014 text</div>\n<!-- " + "Generated " + "with Claude -->\n"
+	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte(html), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Code file with banner wall, narration comment, teacher note, watchword adverb,
+	// em-dash in comment, naming slop, and process_data
+	goSlop := "package utils\n\n" +
+		"/" + "/ " + strings.Repeat("=", 10) + "\n" +
+		"/" + "/ Step 1: setup state \u2014 fast\n" +
+		"/" + "/ Note: handles errors grace" + "fully\n" +
+		"type JobManager struct{}\n" +
+		"func processData() {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "app_utils.go"), []byte(goSlop), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// JS file with console-only catch block
+	jsCode := "try { run(); } catch (e) { console.error(e); }\n"
+	if err := os.WriteFile(filepath.Join(dir, "swallow.js"), []byte(jsCode), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Python file with uniform templated docstrings (5/5)
+	pyDocs := strings.Repeat("def fn_x():\n    \"\"\"Doc.\n\n    Args:\n        a: val\n    Returns:\n        int\n    \"\"\"\n    return 1\n\n", 5)
+	if err := os.WriteFile(filepath.Join(dir, "docs.py"), []byte(pyDocs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := captureStdout(t, func() int {
+		return RunAudit([]string{"--repo", dir, "--skip-git", "--all-files", "--json"})
+	})
+	if code != 1 {
+		t.Fatalf("expected exit 1 for EM_DASH and AI_ATTRIBUTION_TEXT errors, got %d\n%s", code, out)
+	}
+	var env output.Envelope
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+
+	ruleSev := make(map[string]output.Severity)
+	for _, f := range env.Findings {
+		if f.File == "CLEAN.md" {
+			t.Errorf("unexpected false positive on CLEAN.md: %+v", f)
+		}
+		ruleSev[f.RuleID] = f.Severity
+	}
+	for _, want := range []string{
+		"EM_DASH", "AI_ATTRIBUTION_TEXT", "SLASH_SEPARATOR_CLICHE",
+		"BOLD_BULLET_WALL", "NEGATED_CONTRAST_BOOKEND", "CHAT_LEFTOVER",
+		"AI_WATCHWORD", "BANNER_COMMENT_WALL", "NARRATION_COMMENT",
+		"COMMENT_WATCHWORD", "PROCESS_NAMING_SLOP", "UNIFORM_DOCSTRING_TEXTURE",
+		"SWALLOWED_EXCEPTION",
+	} {
+		if _, ok := ruleSev[want]; !ok {
+			t.Errorf("missing expected rule %q; got=%v (findings=%+v)", want, ruleSev, env.Findings)
+		}
+	}
+	if ruleSev["EM_DASH"] != output.SeverityError {
+		t.Errorf("expected EM_DASH severity=error, got %q", ruleSev["EM_DASH"])
+	}
+
+	// Verify git message rules: EM_DASH_IN_MSG, CURLY_QUOTE_IN_MSG, EMOJI_IN_MSG,
+	// DUPLICATE_TIMESTAMPS, AUTHOR_COMMITTER_GAP, NON_MONOTONIC_COMMITTER, COMMIT_MSG_CLICHE
+	gdir := t.TempDir()
+	runGitTest(t, gdir, nil, "init", "-b", "main")
+	runGitTest(t, gdir, nil, "config", "user.name", "Dev")
+	runGitTest(t, gdir, nil, "config", "user.email", "dev@example.com")
+
+	_ = os.WriteFile(filepath.Join(gdir, "a.txt"), []byte("1\n"), 0o644)
+	runGitTest(t, gdir, nil, "add", "a.txt")
+	runGitTest(t, gdir, []string{
+		"GIT_AUTHOR_DATE=2025-01-01T10:00:11Z",
+		"GIT_COMMITTER_DATE=2025-01-05T10:00:11Z",
+	}, "commit", "-m", "compre"+"hensive init \u2014 \u201chi\u201d \U0001F680")
+
+	_ = os.WriteFile(filepath.Join(gdir, "b.txt"), []byte("2\n"), 0o644)
+	runGitTest(t, gdir, nil, "add", "b.txt")
+	runGitTest(t, gdir, []string{
+		"GIT_AUTHOR_DATE=2025-01-01T10:00:11Z",
+		"GIT_COMMITTER_DATE=2025-01-02T10:00:11Z",
+	}, "commit", "-m", "stream"+"line core")
+
+	_, gOut := captureStdout(t, func() int {
+		return RunAudit([]string{"--repo", gdir, "--json"})
+	})
+	var gEnv output.Envelope
+	if err := json.Unmarshal([]byte(gOut), &gEnv); err != nil {
+		t.Fatalf("invalid git json: %v", err)
+	}
+	gRules := make(map[string]bool)
+	for _, f := range gEnv.Findings {
+		gRules[f.RuleID] = true
+	}
+	for _, want := range []string{
+		"EM_DASH_IN_MSG", "CURLY_QUOTE_IN_MSG", "EMOJI_IN_MSG",
+		"DUPLICATE_TIMESTAMPS", "AUTHOR_COMMITTER_GAP",
+		"NON_MONOTONIC_COMMITTER", "COMMIT_MSG_CLICHE",
+	} {
+		if !gRules[want] {
+			t.Errorf("missing expected git rule %q; got=%v", want, gRules)
+		}
 	}
 }
 

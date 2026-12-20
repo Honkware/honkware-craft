@@ -793,7 +793,7 @@ func looksLikeChallenge(body []byte) bool {
 		strings.Contains(low, "verify you are human")
 }
 
-// --- Pure-Go JSONL local archive ---
+// Pure-Go JSONL local archive.
 
 type jsonlArchive struct {
 	path string
@@ -876,7 +876,7 @@ func (a *jsonlArchive) SavePosts(posts []KnitterPost) ([]KnitterPost, error) {
 	return out, nil
 }
 
-// --- Boolean query parser & evaluator ---
+// Boolean query parser and evaluator.
 
 type boolExpr interface {
 	Eval(haystack string) bool

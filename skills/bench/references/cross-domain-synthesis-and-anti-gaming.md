@@ -58,10 +58,10 @@ Verify any cited technique against primary source commits, benchmarks, or equati
 
 Execute rounds internally inside `<thought>` and against live tooling without asking the user to prompt again:
 
-1. **Round 1 (Macro Bottleneck):** Fix the highest-cost layer revealed by `roofline` or profiling (I/O batching, DRAM traffic / layout, algorithmic asymptote). Measure with `bench` (`--oracle-cmd`, `--ledger`).
-2. **Self-Pushback Check:** Compare `median` directly against `roofline` physics floor (`headroom_x`). If `headroom_x >= 1.5x` and `<5` rounds spent, diagnose the new #1 bottleneck, check if deleting another abstraction or fusing adjacent passes cuts more overhead, and run Round 2.
-3. **Parallel Swarm Escalation:** If measurement reveals `3+` independent ceilings (for instance storage layout + SIMD kernel + protocol framing), launch disjoint subagents (carrying `token-lean`, `human-writer-and-committer`, and `delusional-prompter`) against separate files/components, then synthesize and A/B benchmark the combined patch.
-4. **Stop Criteria:** End the optimization loop only when one condition holds:
+1. Round 1 (Macro Bottleneck): Fix the highest-cost layer revealed by `roofline` or profiling (I/O batching, DRAM traffic / layout, algorithmic asymptote). Measure with `bench` (`--oracle-cmd`, `--ledger`).
+2. Self-Pushback Check: Compare `median` directly against `roofline` physics floor (`headroom_x`). If `headroom_x >= 1.5x` and `<5` rounds spent, diagnose the new #1 bottleneck, check if deleting another abstraction or fusing adjacent passes cuts more overhead, and run Round 2.
+3. Parallel Swarm Escalation: If measurement reveals `3+` independent ceilings (for instance storage layout + SIMD kernel + protocol framing), launch disjoint subagents (carrying `token-lean`, `human-writer-and-committer`, and `delusional-prompter`) against separate files/components, then synthesize and A/B benchmark the combined patch.
+4. Stop Criteria: End the optimization loop only when one condition holds:
    - Measured result lands within `5%` of the calculated physics floor (`FLOOR_HIT`) or marginal gain drops `<3%` (`REVERT_NOISE`).
    - Hard statistical wall hit with hypothesis/reversion notes logged in the ledger.
    - Next gain requires breaking a frozen public API, storage format, or product trade-off that needs explicit user approval.

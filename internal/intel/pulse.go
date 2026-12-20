@@ -441,7 +441,7 @@ func classifyHTTPError(status int, err error) string {
 	return "error"
 }
 
-// --- Source Fetchers ---
+// Source fetchers.
 
 func fetchHN(ctx context.Context, client *http.Client, baseURL, query string, days, limit int) SourceBatch {
 	start := time.Now()
@@ -1086,7 +1086,7 @@ func fetchPulseKnitter(ctx context.Context, client *http.Client, opts PulseOptio
 	return SourceBatch{Source: "knitter", Status: "ok", Items: items, Count: len(items), ElapsedMs: elapsed}
 }
 
-// --- Canonicalization, Deduplication, Clustering & Ranking ---
+// Canonicalization, deduplication, clustering, and ranking.
 
 // CanonicalizeURL normalizes tracking params, arXiv/DOI/HF papers, GitHub repos/PRs, and X status URLs.
 // Returns (canonicalURL, clusterKey).
@@ -1362,7 +1362,7 @@ func emitPulseOutput(w io.Writer, mode, query string, batches []SourceBatch, clu
 	}
 }
 
-// --- Small utilities ---
+// Small string utilities.
 
 func splitCSV(s string) []string {
 	var out []string
