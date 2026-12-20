@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Vet and test Go packages
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Build static lilskil binary
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/lilskil ./cmd/lilskil
+
+      - name: Validate cross-agent manifests, agentskills.io spec, and token budgets
+        run: /tmp/lilskil validate --repo . --strict
+
+      - name: Self-dogfood forensic craft audit
+        run: /tmp/lilskil audit --repo . --since origin/main --strict
+
+      - name: Verify cross-compilation across all 6 OS/arch targets
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/lilskil-${target%/*}-${target#*/} ./cmd/lilskil
+          done

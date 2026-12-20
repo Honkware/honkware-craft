@@ -1,64 +1,87 @@
-# Honkware Craft
+# lilskil
 
-Seven coordinated engineering skills and an always-on rule set packaged as a standalone Google Antigravity plugin (`rules/AGENTS.md` + `skills/`). It covers 2026 technology stack selection, multi-threaded Rust repository mapping and log compression, code/prose/git stylometry auditing, universal web UI token synthesis and Chromium verification, live multi-source social/technical research, and physics-floor optimization with oracle-gated A/B benchmarking.
+Seven coordinated engineering skills and a zero-dependency Go CLI (`lilskil`) built for maximum compatibility across AI coding agents (`agentskills.io`, `AGENTS.md`, Google Antigravity, Claude Code, OpenAI Codex, Cursor, GitHub Copilot, Gemini CLI, and OpenCode).
 
-## Bundled Components
+## What It Replaces
 
-| Component | Entry Script / Path | Role |
+Instead of separate Python and Rust scripts requiring `rustc`, Python 3.11+, and `pip`, lilskil v4.0 ships a single `CGO_ENABLED=0` static Go binary (`lilskil`) paired with self-contained, harness-neutral `SKILL.md` folders and multi-host plugin manifests.
+
+| Skill | `lilskil` Commands | Role |
 |---|---|---|
-| Always-on rules | `rules/AGENTS.md` | Coordinates all seven skills across main conversations and background subagents |
-| `workflow-defaults` | `skills/workflow-defaults/SKILL.md` | Top-level session contract wiring all six active worker skills without `.agents/` git pollution |
-| `stack-selector` | `skills/stack-selector/scripts/stack_probe.py` | Probes 19 toolchains and hardware, scores stacks across 6 Pareto axes, and flags legacy deps |
-| `token-lean` | `skills/token-lean/scripts/{repo_map,run_filtered,context_profiler}.py` | Native multi-threaded Rust (`token_lean_core.rs`) CSR PageRank + BM25F mapping, slicing, Drain log filtering, and transcript profiling |
-| `human-writer-and-committer` | `skills/human-writer-and-committer/scripts/{calibrate_repo,forensic_audit,schedule_gen}.py` | Native Rust (`craft_core.rs`) calibration, polyglot craft/prose/git forensics (SARIF 2.1), peer-calibrated README craft, zero-turn `<thought>` SOTA tournament, and Hawkes scheduling |
-| `anti-slop-ui` | `skills/anti-slop-ui/scripts/{ui_palette,ui_gate}.py` | OKLCH + APCA/WCAG token solver (`technical`, `editorial`, `warm`, `swiss`, `atmospheric`) and unified static + Chromium layout gate |
-| `nitter-social-intel` | `skills/nitter-social-intel/scripts/{social_pulse,knitter}.py` | Concurrent deduplicating harvester + `inspect` primary-artifact fetcher across `Honkware/knitter` (bundled), HN, GitHub repos/PRs/code, HuggingFace, Reddit/Arctic Shift, Lobsters, arXiv HTML, OpenAlex, and RSS |
-| `delusional-prompter` | `skills/delusional-prompter/scripts/floor_bench.py` | Hardware roofline profiler, oracle-gated interleaved A/B benchmarker (bootstrap CI + permutation p-value), LOC/test erosion auditor, and JSONL ledger reporter |
+| `router` | `orient`, `check` | Pure routing layer, precedence rules, and 1-turn compound onboarding/preflight |
+| `lean` | `map`, `filter`, `profile` | 1-turn `--bundle`/`--slices`/`--diff-impact`, CSR PageRank + BM25F map, Drain + Unicode progress-bar log filter (`--stdin` hook mode), multi-harness JSONL profiler |
+| `stack` | `probe` | Parallel toolchain/hardware probe, 6-axis Pareto recommender, legacy dep auditor |
+| `craft` | `calibrate`, `audit`, `schedule` | Repo calibration, scoped AST + prose/secret/git forensics (SARIF 2.1, `--since`, C6 Go pseudo-versions), Hawkes scheduler (`--after-repo`) |
+| `ui` | `palette`, `ui-gate` | Perceptual OKLCH + APCA/WCAG token solver (6 registers) and static + optional Chromium anti-slop gate |
+| `recon` | `pulse`, `knitter` | Concurrent multi-source technical/social pulse + `inspect` primary-artifact fetcher + polite Nitter RSS reader |
+| `bench` | `bench` | Native Go STREAM roofline, oracle-gated interleaved A/B benchmarker (peak RSS, bootstrap CI, permutation p-value), LOC guard, JSONL ledger report |
 
 ## Installation
 
-### Antigravity CLI and Local App / IDE
-
-Install directly from GitHub in Antigravity CLI (`agy`):
+### Universal Skills CLI (`npx skills` / `skills.sh`, 78+ agents)
 
 ```bash
-agy plugin install https://github.com/Honkware/honkware-craft
-agy plugin list --json
+npx skills add Honkware/lilskil
 ```
 
-In the Antigravity Desktop App, open **Customizations -> Plugins -> Install from URL** and paste `https://github.com/Honkware/honkware-craft`, or copy the folder directly into `~/.gemini/config/plugins/honkware-craft/` (global) or `.agents/plugins/honkware-craft/` (workspace).
-
-### Local Skill Deduplication and Path A Sanity Check
-
-When installing this plugin via `agy plugin install`, delete any manual local copies of these seven folders (`stack-selector`, `token-lean`, `human-writer-and-committer`, `anti-slop-ui`, `nitter-social-intel`, `delusional-prompter`, `workflow-defaults`) from `~/.gemini/skills/` or `~/.gemini/config/skills/` so local folders never shadow plugin updates.
-
-If you keep `rules/AGENTS.md` in `~/.gemini/config/plugins/personal-workflow/rules/AGENTS.md` and sync the seven skills directly in `~/.gemini/config/skills/` (Path A, shared with Remote Agents without duplicate plugin copies), verify exact alignment with zero duplicates locally:
+### GitHub CLI (`gh skill`, GitHub CLI 2.90+)
 
 ```bash
-python3 - <<'PY'
-import hashlib, pathlib, subprocess, tempfile
-suite = {"stack-selector","token-lean","human-writer-and-committer","anti-slop-ui","nitter-social-intel","delusional-prompter","workflow-defaults"}
-cfg = pathlib.Path.home() / ".gemini/config"
-with tempfile.TemporaryDirectory() as td:
-    subprocess.run(["git","clone","--depth=1","https://github.com/Honkware/honkware-craft",td], check=True)
-    r = pathlib.Path(td)
-    dups = [str(p) for p in (cfg/"plugins").glob("*/skills/*") if p.is_dir()]
-    old = [s for s in ("frontier-research","gpu-inference-optimisation") if (cfg/"skills"/s).exists()]
-    diff = [s for s in sorted(suite) if {p.relative_to(r/"skills"/s): hashlib.sha256(p.read_bytes()).hexdigest() for p in (r/"skills"/s).rglob("*") if p.is_file()} != {p.relative_to(cfg/"skills"/s): hashlib.sha256(p.read_bytes()).hexdigest() for p in (cfg/"skills"/s).rglob("*") if p.is_file()}]
-    rule_ok = (r/"rules/AGENTS.md").read_bytes() == (cfg/"plugins/personal-workflow/rules/AGENTS.md").read_bytes()
-    print("PASS" if not (dups or old or diff) and rule_ok else f"FAIL dups={dups} old={old} diff={diff} rule_ok={rule_ok}")
-PY
+gh skill install Honkware/lilskil lean
 ```
 
-### Remote Agents (`antigravity.google.com`)
-
-Unpublished custom GitHub plugins do not automatically carry into Remote Agents VMs. Keep personal skill uploads synced under **Customizations -> Skills** for Remote Agents, and add this line to your Project Setup Script if you want every new remote VM to activate `workflow-defaults` automatically without modifying repository files:
+### Google Antigravity (`agy`)
 
 ```bash
-mkdir -p ~/.gemini && printf 'At the start of every coding, UI, research, or repo task, call lookup_skill("workflow-defaults") and follow it.\n' > ~/.gemini/AGENTS.md
+agy plugin install https://github.com/Honkware/lilskil
 ```
 
-## Runtime Prerequisites
+### Claude Code
 
-- **Required:** Python 3.11+ and `rustc` (`token_lean_core.rs` and `craft_core.rs` compile once offline with zero external crates and cache by SHA-256 in `/tmp`).
-- **Recommended:** `rg` (ripgrep), `git`, `playwright` with Chromium (for `ui_gate.py` rendered layout and APCA verification), and `gh` CLI (for GitHub search in `social_pulse.py`). `Honkware/knitter` is bundled in `skills/nitter-social-intel/scripts/knitter.py` (with automatic on-demand cache bootstrap to `~/.cache/knitter-cli` when `social_pulse.py` runs standalone).
+```bash
+claude plugin marketplace add Honkware/lilskil
+claude plugin install lilskil@lilskil
+```
+
+### Cursor & Gemini CLI
+
+- **Cursor:** Add `https://github.com/Honkware/lilskil` via `.cursor-plugin/marketplace.json` or install skills into `.cursor/skills/`.
+- **Gemini CLI:** `gemini extensions install https://github.com/Honkware/lilskil`
+
+### Standalone `lilskil` Binary
+
+Download a prebuilt static binary (`linux`/`darwin`/`windows`, `amd64`/`arm64`) from GitHub Releases, or build from source with Go 1.24+:
+
+```bash
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/lilskil ./cmd/lilskil
+lilskil --version
+```
+
+Each skill also bundles `scripts/lilskil.sh`, which uses `lilskil` on `PATH`, builds locally if inside a checkout with Go, or fetches the matching static release binary automatically.
+
+## Quick Usage
+
+```bash
+# 1-turn cold-start repo onboarding (toolchains + voice + ranked map)
+lilskil orient --repo .
+
+# 1-turn surgical context pack or PR diff blast radius
+lilskil map --root . --bundle "auth token refresh" --max-tokens 2000
+lilskil map --root . --diff-impact origin/main
+
+# 1-turn unified preflight (forensic audit + manifest/skill validation)
+lilskil check --repo . --strict
+```
+
+## Development & Tests
+
+```bash
+go vet ./...
+go test -race -count=1 ./...
+lilskil validate --repo . --strict
+lilskil audit --repo . --since origin/main --strict
+```
+
+## License
+
+MIT

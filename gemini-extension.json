@@ -1,0 +1,6 @@
+{
+  "name": "lilskil",
+  "version": "4.0.0",
+  "description": "Universal seven-skill engineering suite and zero-dependency Go CLI for AI coding agents.",
+  "contextFileName": "rules/AGENTS.md"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "lilskil",
+  "owner": {
+    "name": "Honkware",
+    "url": "https://github.com/Honkware"
+  },
+  "metadata": {
+    "description": "Universal seven-skill engineering suite and zero-dependency Go CLI for AI coding agents",
+    "version": "4.0.0"
+  },
+  "plugins": [
+    {
+      "name": "lilskil",
+      "description": "Seven coordinated engineering skills backed by the zero-dependency lilskil Go CLI.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/router",
+        "./skills/lean",
+        "./skills/stack",
+        "./skills/craft",
+        "./skills/ui",
+        "./skills/recon",
+        "./skills/bench"
+      ]
+    }
+  ]
+}
