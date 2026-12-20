@@ -35,7 +35,7 @@ python3 "<NITTER_SKILL_DIR>/scripts/social_pulse.py" --query "<domain mechanism>
 
 Verify any cited technique against primary source commits, benchmarks, or equations before implementing.
 
-## 3. Anti-Gaming Verification Catalog (12 Failure Modes)
+## 3. Anti-Gaming Verification Catalog (14 Failure Modes)
 
 | Failure Mode | How Speedups Fake Out Benchmarks | Required Guard in `floor_bench.py` |
 |---|---|---|
@@ -46,11 +46,13 @@ Verify any cited technique against primary source commits, benchmarks, or equati
 | 5. RSS memory blowup | Caching everything in RAM looks fast at small `N`, OOMs at production `N` | Track `median_peak_rss_kb` (`os.wait4`) and fail/note excessive resident growth |
 | 6. Debug build comparison | Comparing optimized candidate against unoptimized debug baseline | Pin clean release build flags in `--baseline-cmd` and `--cmd` (`git_dirty` recorded) |
 | 7. Test erosion during compression | LOC count drops 50% by deleting slow assertions or edge-case tests | Audit via `floor_bench.py loc --base HEAD --strict-no-test-drop` |
-| 8. ML evaluation leakage | Tuning thresholds on validation/test split or same seed opponent pool | Separate held-out seed/split verification inside `--oracle-cmd` |
+| 8. ML leakage, stale mix & upload races | Tuning on test split, comparing across mismatched splits, stale training files causing quiet-regime AUC inversions, hashing headers with payloads, or async dataset upload races | Score incumbent and candidate on the exact same frozen split; verify artifact sidecars by payload CRC32/hash; enforce max-age input filters (warn on fallback); emit `test_pos_rate` and slice-mix fractions alongside AUC/Brier; check a per-run readiness stamp before training |
 | 9. Best-of-N cherry-picking | Reporting `--runs 20` minimum instead of central tendency | Default to `median` (`min`/`p95`/IQR/MAD reported together) and 95% bootstrap CI |
 | 10. Timer scope cheating | Moving allocation/setup/parsing before the timer starts in candidate only | End-to-end subprocess or identical harness binary for both commands |
 | 11. Undeclared thread scaling | Single-thread baseline compared against all-core candidate without disclosure | Pass `--threads` cleanly in `roofline` and match thread budget across commands |
 | 12. Unexecuted mental estimates | Claiming theoretical speedup without compiling or running | Only report numbers printed by executed tools with exact commands and exit codes |
+| 13. Simulator or metric softening | Relaxing simulator accounting or metric rules instead of fixing the strategy or estimator | Freeze the simulator/oracle contract; separate fixing biased proxy inputs (e.g. cold-start tail fallback when primary buckets have `0` samples) from weakening accounting honesty |
+| 14. Blind golden re-blessing | Running snapshot `BLESS=1` to silence a changed digest without checking output semantics | Verify domain invariants (row/record/event counts, totals, primary KPIs, error bounds) match expectations before updating golden digests |
 
 ## 4. Autonomous Multi-Round Pushback & Escalation Tree
 

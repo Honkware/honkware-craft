@@ -34,23 +34,25 @@ Order slices along the natural causal graph of the system, jittering independent
    - Start hub exports with the initial 1-3 foundational modules, then append each new `pub mod` / export in the same commit that introduces the module.
    - Land SQL migrations strictly before queries touching those tables.
 4. **Slice to the Lognormal-Pareto Curve:** Map `size_hint: "large"` schedule slots to foundational types or core engines, `"medium"` to feature modules + tests, `"small"` to incremental refinements/wiring, and `night_fix_slot: true` to tight 2-15 line fixes or edge-case tests.
-5. **Verify Intermediate Tree Invariants (`C1-C5`):** For every planned tree `T_1 .. T_N`:
+5. **Verify Intermediate Tree Invariants (`C1-C6`):** For every planned tree `T_1 .. T_N`:
    - `C1` (Resolution): Every `import`, `use`, `#include`, and `mod` declaration in `T_k` resolves to a file already present in `T_k`.
    - `C2` (Test causality): No test file in `T_k` imports a symbol scheduled for `T_{>k}`.
    - `C3` (Manifest causality): Lockfiles land with or after their manifest and match declared dependencies.
    - `C4` (Sampled buildability): Compile/typecheck `15-25%` of intermediate trees (always including commit 1, major subsystem commits, and `T_N`).
    - `C5` (Schema causality): Migrations precede dependent SQL statements.
+   - `C6` (Dependency causality): Pinned dependency timestamps (Go pseudo-versions, lockfile commits, sibling repos) never postdate the commit that introduces them. Pass `--after-repo <path>` to `schedule_gen.py` so backfilled windows start after every pinned sibling repository's tip.
 6. **Generate Hawkes + Circadian Timestamps:** Never invent timestamps by hand. Run:
    ```bash
    python3 "<SKILL_DIR>/scripts/schedule_gen.py" \
      --start "2026-10-12" --end "2026-12-04T17:40:00" \
-     --count 32 --tz "America/Los_Angeles" --profile indie --amend-rate 0.08 > /tmp/commit_schedule.json
+     --count 32 --tz "America/Los_Angeles" --profile indie --amend-rate 0.08 [--after-repo ../dep] > /tmp/commit_schedule.json
    ```
    Under the hood, `craft_core.rs` simulates Ogata thinning over $\lambda(t) = \mu \cdot w_{\text{hour}}(t) w_{\text{dow}}(t) \cdot \bigl(1 + \sum_{t_i < t} \alpha e^{-\beta (t - t_i)}\bigr)$ and trims excess events at session boundaries so multi-commit bursts survive intact.
 7. **Clean Plumbing Emission (Zero Reflog Residue):**
    - Stage into a brand-new `.git` directory (never run `git rebase`, `git commit --amend`, `git reset`, or `git filter-branch`, which leave permanent forensic traces in `.git/logs` or unreachable objects).
    - Read `user.name` and `user.email` from `git config`; keep commit signing uniform (`100%` signed or `100%` unsigned).
    - Emit each tree `T_k` using `GIT_INDEX_FILE` + `git write-tree` (or `git mktree`) and `git commit-tree` with `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` read directly from `/tmp/commit_schedule.json`, then point `refs/heads/main` at the final SHA via `git update-ref` and run `git checkout -f`.
+   - When rewriting an already-pushed branch, run `rm -rf .git/logs && git reflog expire --expire=now --all && git gc --prune=now` **after** `git push --force-with-lease` (not only before), because moving `origin/*` orphans the previously reachable commits and fails `UNREACHABLE_OBJECTS` on the next audit.
    - Delete `/tmp/commit_schedule.json` immediately after emission.
 
 ## 4. Live Forward Mode

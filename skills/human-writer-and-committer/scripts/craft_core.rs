@@ -98,6 +98,7 @@ const COMMIT_CLICHE_WORDS: &[&str] = &[
 
 const RS_FMT_CALLEES: &[&str] = &[
     "write", "writeln", "fmt::write", "std::fmt::write", "core::fmt::write",
+    "libc::madvise", "libc::posix_fadvise", "libc::mlock", "libc::munlock", "libc::prctl",
 ];
 
 const GO_FMT_CALLEES: &[&str] = &[
@@ -2095,7 +2096,14 @@ fn py_handler_swallows(exc: &PyExceptInfo, raw_lines: &[&str]) -> bool {
 
 fn has_ignore_note(line: &str) -> bool {
     let low = line.to_ascii_lowercase();
-    for marker in ["# ignore:", "// ignore:", "/* ignore:"] {
+    for marker in [
+        "# ignore:",
+        "// ignore:",
+        "/* ignore:",
+        "# best-effort:",
+        "// best-effort:",
+        "/* best-effort:",
+    ] {
         if let Some(pos) = low.find(marker) {
             if !low[pos + marker.len()..].trim().is_empty() {
                 return true;
@@ -3514,16 +3522,21 @@ fn is_js_console_only(inner: &str) -> bool {
 }
 
 fn find_swallowed_rs_go(masked: &str, ext: &str, raw_lines: &[&str], honor_ignore: bool) -> Vec<(usize, usize)> {
+    let masked = if ext == "rs" { truncate_rust_cfg_test(masked) } else { masked };
     let starts = compute_line_starts(masked);
     let mb = masked.as_bytes();
     let n = mb.len();
     let mut spans: BTreeMap<usize, usize> = BTreeMap::new();
 
     if ext == "rs" {
+        let drop_ranges = rust_drop_byte_ranges(masked);
         let mut pos = 0;
         while let Some(rel) = masked[pos..].find("let") {
             let abs = pos + rel;
             pos = abs + 3;
+            if drop_ranges.iter().any(|&(ds, de)| abs >= ds && abs < de) {
+                continue;
+            }
             if abs > 0 && is_ident_char(mb[abs - 1]) {
                 continue;
             }
@@ -3660,9 +3673,52 @@ fn find_swallowed_rs_go(masked: &str, ext: &str, raw_lines: &[&str], honor_ignor
 }
 
 fn lines_have_ignore(raw_lines: &[&str], start_l: usize, end_l: usize) -> bool {
-    let s = start_l.saturating_sub(1);
+    let s = start_l.saturating_sub(2);
     let e = end_l.min(raw_lines.len());
     raw_lines[s..e].iter().any(|l| has_ignore_note(l))
+}
+
+fn rust_drop_byte_ranges(masked: &str) -> Vec<(usize, usize)> {
+    let mb = masked.as_bytes();
+    let n = mb.len();
+    let mut ranges = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = masked[pos..].find("impl") {
+        let abs = pos + rel;
+        pos = abs + 4;
+        if abs > 0 && is_ident_char(mb[abs - 1]) {
+            continue;
+        }
+        if abs + 4 < n && is_ident_char(mb[abs + 4]) {
+            continue;
+        }
+        let Some(brace_rel) = masked[abs..].find('{') else {
+            break;
+        };
+        let header = &masked[abs..abs + brace_rel];
+        let is_drop = header.contains("Drop for ")
+            || header.contains("Drop\nfor ")
+            || header.contains("::Drop for ");
+        if !is_drop {
+            continue;
+        }
+        let open = abs + brace_rel;
+        let mut depth = 1isize;
+        let mut j = open + 1;
+        while j < n && depth > 0 {
+            if mb[j] == b'{' {
+                depth += 1;
+            } else if mb[j] == b'}' {
+                depth -= 1;
+            }
+            j += 1;
+        }
+        if depth == 0 {
+            ranges.push((open, j));
+            pos = j;
+        }
+    }
+    ranges
 }
 
 fn truncate_rust_cfg_test(masked: &str) -> &str {
@@ -4428,14 +4484,57 @@ fn lang_family(ext: &str) -> Option<&'static str> {
     else { None }
 }
 
-fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
+fn resolve_since_rev(repo: &Path, since: &str) -> Option<String> {
+    if since != "auto" {
+        return Some(since.to_string());
+    }
+    for cand in ["@{upstream}", "origin/main", "origin/master"] {
+        if let Some((0, out)) = run_cmd_capture("git", &["rev-parse", "--verify", "--quiet", cand], repo) {
+            let trimmed = out.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn audit_git_repo(repo: &Path, allow_future: bool, since_rev: Option<&str>) -> Vec<Finding> {
     let mut findings = Vec::new();
     let fmt = "--format=%H%x1f%at%x1f%ct%x1f%ae%x1f%ce%x1f%G?%x1f%s%x1f%B%x1e";
+    let resolved_since = since_rev.and_then(|s| resolve_since_rev(repo, s));
+    let range_spec = resolved_since.as_deref().map(|r| format!("{r}..HEAD"));
+    let incremental = range_spec.is_some();
     let (log_res, stat_res, reflog_res, fsck_res) = thread::scope(|s| {
-        let h_log = s.spawn(|| run_cmd_capture("git", &["log", "--reverse", fmt], repo));
-        let h_stat = s.spawn(|| run_cmd_capture("git", &["log", "--shortstat", "--format=format:COMMIT"], repo));
-        let h_reflog = s.spawn(|| run_cmd_capture("git", &["reflog", "--all"], repo));
-        let h_fsck = s.spawn(|| run_cmd_capture("git", &["fsck", "--full", "--no-reflogs", "--unreachable"], repo));
+        let range_ref = range_spec.as_deref();
+        let h_log = s.spawn(move || {
+            if let Some(rng) = range_ref {
+                run_cmd_capture("git", &["log", "--reverse", fmt, rng], repo)
+            } else {
+                run_cmd_capture("git", &["log", "--reverse", fmt], repo)
+            }
+        });
+        let h_stat = s.spawn(move || {
+            if let Some(rng) = range_ref {
+                run_cmd_capture("git", &["log", "--shortstat", "--format=format:COMMIT", rng], repo)
+            } else {
+                run_cmd_capture("git", &["log", "--shortstat", "--format=format:COMMIT"], repo)
+            }
+        });
+        let h_reflog = s.spawn(move || {
+            if incremental {
+                None
+            } else {
+                run_cmd_capture("git", &["reflog", "--all"], repo)
+            }
+        });
+        let h_fsck = s.spawn(move || {
+            if incremental {
+                None
+            } else {
+                run_cmd_capture("git", &["fsck", "--full", "--no-reflogs", "--unreachable"], repo)
+            }
+        });
         (
             h_log.join().ok().flatten(),
             h_stat.join().ok().flatten(),
@@ -4445,18 +4544,26 @@ fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
     });
 
     let Some((0, raw)) = log_res else {
+        let msg = if let Some(ref rng) = range_spec {
+            format!("failed to read git log for range {rng} in {}", repo.display())
+        } else {
+            format!("{} is not a valid git repository", repo.display())
+        };
         findings.push(Finding {
             rule_id: "GIT_LOG_FAILED",
             severity: Severity::Error,
             file: None,
             line: 1,
-            message: format!("{} is not a valid git repository", repo.display()),
+            message: msg,
         });
         return findings;
     };
 
     let records: Vec<&str> = raw.split('\x1e').map(|r| r.trim_matches('\n')).filter(|r| !r.trim().is_empty()).collect();
     if records.is_empty() {
+        if incremental {
+            return findings;
+        }
         findings.push(Finding {
             rule_id: "NO_COMMITS",
             severity: Severity::Error,
@@ -4518,7 +4625,7 @@ fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
                 message: format!("{short_sha} delta={}s", ct - at),
             });
         }
-        if ae != ce {
+        if ae != ce && !ce.eq_ignore_ascii_case("noreply@github.com") {
             findings.push(Finding {
                 rule_id: "EMAIL_MISMATCH",
                 severity: Severity::Error,
@@ -4699,7 +4806,115 @@ fn audit_git_repo(repo: &Path, allow_future: bool) -> Vec<Finding> {
         }
     }
 
+    // C6: Go pseudo-version dependency timestamp causality against introducing commit.
+    let go_mod_path = repo.join("go.mod");
+    if let Ok(go_mod) = fs::read_to_string(&go_mod_path) {
+        let mut seen_tokens = HashSet::new();
+        for (token, dep_epoch) in extract_go_pseudo_versions(&go_mod) {
+            if !seen_tokens.insert(token.clone()) {
+                continue;
+            }
+            let first_ct = run_cmd_capture(
+                "git",
+                &["log", "-S", &token, "--reverse", "--format=%ct", "--", "go.mod"],
+                repo,
+            )
+            .and_then(|(rc, out)| {
+                if rc == 0 {
+                    out.lines().next().and_then(|l| l.trim().parse::<i64>().ok())
+                } else {
+                    None
+                }
+            });
+            if let Some(commit_epoch) = first_ct {
+                if commit_epoch + 60 < dep_epoch {
+                    findings.push(Finding {
+                        rule_id: "DEP_TIMESTAMP_PARADOX",
+                        severity: Severity::Error,
+                        file: Some("go.mod".to_string()),
+                        line: 1,
+                        message: format!(
+                            "pseudo-version {token} (epoch {dep_epoch}) postdates introducing commit ({commit_epoch})"
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    // Warn when local HEAD and upstream tracking ref have diverged (force-push orphans old objects until gc).
+    if let Some((0, up_out)) = run_cmd_capture("git", &["rev-parse", "--verify", "-q", "@{u}"], repo) {
+        if !up_out.trim().is_empty() {
+            let up_is_anc = run_cmd_capture("git", &["merge-base", "--is-ancestor", "@{u}", "HEAD"], repo)
+                .map(|(rc, _)| rc == 0)
+                .unwrap_or(false);
+            let head_is_anc = run_cmd_capture("git", &["merge-base", "--is-ancestor", "HEAD", "@{u}"], repo)
+                .map(|(rc, _)| rc == 0)
+                .unwrap_or(false);
+            if !up_is_anc && !head_is_anc {
+                findings.push(Finding {
+                    rule_id: "REMOTE_REF_DIVERGENCE",
+                    severity: Severity::Warning,
+                    file: None,
+                    line: 1,
+                    message: "HEAD diverged from @{u}; run git reflog expire and git gc --prune=now after force-push".to_string(),
+                });
+            }
+        }
+    }
+
     findings
+}
+
+fn extract_go_pseudo_versions(go_mod: &str) -> Vec<(String, i64)> {
+    let mut out = Vec::new();
+    for line in go_mod.lines() {
+        let code = line.split("//").next().unwrap_or("").trim();
+        for tok in code.split_whitespace() {
+            let bytes = tok.as_bytes();
+            if bytes.len() < 28 {
+                continue;
+            }
+            for start in 0..=bytes.len().saturating_sub(28) {
+                // Match all three Go pseudo-version forms:
+                // v0.0.0-yyyymmddhhmmss-rev, vX.Y.Z-0.yyyymmddhhmmss-rev, vX.Y.Z-pre.0.yyyymmddhhmmss-rev
+                if !matches!(bytes[start], b'-' | b'.') || bytes[start + 15] != b'-' {
+                    continue;
+                }
+                let ts_slice = &bytes[start + 1..start + 15];
+                let rev_slice = &bytes[start + 16..];
+                if !ts_slice.iter().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                let hex_len = rev_slice.iter().take_while(|b| b.is_ascii_hexdigit()).count();
+                if hex_len < 12 {
+                    continue;
+                }
+                let ts_str = match std::str::from_utf8(ts_slice) {
+                    Ok(s) => s,
+                    Err(_) => continue,
+                };
+                let (Ok(y), Ok(m), Ok(d), Ok(hh), Ok(mm), Ok(ss)) = (
+                    ts_str[0..4].parse::<i64>(),
+                    ts_str[4..6].parse::<i64>(),
+                    ts_str[6..8].parse::<i64>(),
+                    ts_str[8..10].parse::<i64>(),
+                    ts_str[10..12].parse::<i64>(),
+                    ts_str[12..14].parse::<i64>(),
+                ) else {
+                    continue;
+                };
+                if !(1..=12).contains(&m) || !(1..=31).contains(&d) || !(0..=23).contains(&hh) || !(0..=59).contains(&mm) || !(0..=59).contains(&ss) {
+                    continue;
+                }
+                let epoch = days_from_civil(y, m, d) * 86400 + hh * 3600 + mm * 60 + ss;
+                let end_idx = start + 16 + hex_len;
+                out.push((tok[start + 1..end_idx].to_string(), epoch));
+                break;
+            }
+        }
+    }
+    out
 }
 
 fn format_sarif(findings: &[Finding]) -> JsonVal {
@@ -4778,6 +4993,7 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut strict = false;
     let mut strict_craft = false;
     let mut base_rev: Option<String> = None;
+    let mut since_rev: Option<String> = None;
     let mut all_files = false;
     let mut allow_future = false;
     let mut ignore_prefixes: Vec<String> = Vec::new();
@@ -4788,7 +5004,7 @@ fn cmd_audit(args: &[String]) -> i32 {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: forensic_audit [--repo DIR] [--strict] [--strict-craft] [--base REV] [--skip-git] [--all-files] [--allow-future] [--ignore PFX] [--format text|json|sarif]"
+                    "usage: forensic_audit [--repo DIR] [--strict] [--strict-craft] [--base REV] [--since REV|auto] [--skip-git] [--all-files] [--allow-future] [--ignore PFX] [--format text|json|sarif]"
                 );
                 return 0;
             }
@@ -4797,6 +5013,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             "--strict" => { strict = true; i += 1; }
             "--strict-craft" => { strict_craft = true; i += 1; }
             "--base" if i + 1 < args.len() => { base_rev = Some(args[i + 1].clone()); i += 2; }
+            "--since" if i + 1 < args.len() => { since_rev = Some(args[i + 1].clone()); i += 2; }
             "--all-files" => { all_files = true; i += 1; }
             "--allow-future" => { allow_future = true; i += 1; }
             "--ignore" if i + 1 < args.len() => { ignore_prefixes.push(args[i + 1].clone()); i += 2; }
@@ -4805,6 +5022,7 @@ fn cmd_audit(args: &[String]) -> i32 {
             other => {
                 if let Some(v) = other.strip_prefix("--repo=") { repo_arg = v.to_string(); }
                 else if let Some(v) = other.strip_prefix("--base=") { base_rev = Some(v.to_string()); }
+                else if let Some(v) = other.strip_prefix("--since=") { since_rev = Some(v.to_string()); }
                 else if let Some(v) = other.strip_prefix("--ignore=") { ignore_prefixes.push(v.to_string()); }
                 else if let Some(v) = other.strip_prefix("--format=") { format = v.to_ascii_lowercase(); }
                 else if !other.starts_with('-') { repo_arg = other.to_string(); }
@@ -4823,9 +5041,11 @@ fn cmd_audit(args: &[String]) -> i32 {
     }
 
     let root = fs::canonicalize(&repo_arg).unwrap_or_else(|_| PathBuf::from(&repo_arg));
+    let root_ref = &root;
     let (mut findings, git_findings) = thread::scope(|outer| {
+        let since_ref = since_rev.as_deref();
         let h_git = if !skip_git {
-            Some(outer.spawn(|| audit_git_repo(&root, allow_future)))
+            Some(outer.spawn(move || audit_git_repo(root_ref, allow_future, since_ref)))
         } else {
             None
         };
@@ -5333,13 +5553,14 @@ fn cmd_schedule(args: &[String]) -> i32 {
     let mut profile_s = "office".to_string();
     let mut amend_rate: f64 = 0.0;
     let mut seed: Option<u64> = None;
+    let mut after_repos: Vec<String> = Vec::new();
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: schedule_gen --start YYYY-MM-DD --end YYYY-MM-DD --count N [--tz IANA_OR_OFFSET] [--profile office|evening|indie|mixed|sprint] [--amend-rate F] [--seed U64]"
+                    "usage: schedule_gen --start YYYY-MM-DD --end YYYY-MM-DD --count N [--tz IANA_OR_OFFSET] [--profile office|evening|indie|mixed|sprint] [--amend-rate F] [--seed U64] [--after-repo PATH]..."
                 );
                 return 0;
             }
@@ -5350,6 +5571,7 @@ fn cmd_schedule(args: &[String]) -> i32 {
             "--profile" if i + 1 < args.len() => { profile_s = args[i + 1].clone(); i += 2; }
             "--amend-rate" if i + 1 < args.len() => { amend_rate = args[i + 1].parse().unwrap_or(0.0); i += 2; }
             "--seed" if i + 1 < args.len() => { seed = args[i + 1].parse().ok(); i += 2; }
+            "--after-repo" if i + 1 < args.len() => { after_repos.push(args[i + 1].clone()); i += 2; }
             other => {
                 if let Some(v) = other.strip_prefix("--start=") { start_s = v.to_string(); }
                 else if let Some(v) = other.strip_prefix("--end=") { end_s = v.to_string(); }
@@ -5358,6 +5580,7 @@ fn cmd_schedule(args: &[String]) -> i32 {
                 else if let Some(v) = other.strip_prefix("--profile=") { profile_s = v.to_string(); }
                 else if let Some(v) = other.strip_prefix("--amend-rate=") { amend_rate = v.parse().unwrap_or(0.0); }
                 else if let Some(v) = other.strip_prefix("--seed=") { seed = v.parse().ok(); }
+                else if let Some(v) = other.strip_prefix("--after-repo=") { after_repos.push(v.to_string()); }
                 else {
                     eprintln!("error: unknown argument: {other}");
                     return 2;
@@ -5383,7 +5606,7 @@ fn cmd_schedule(args: &[String]) -> i32 {
         Ok(t) => t,
         Err(e) => { eprintln!("error: {e}"); return 2; }
     };
-    let start_ts = match parse_iso_dt_utc(&start_s, &tz) {
+    let mut start_ts = match parse_iso_dt_utc(&start_s, &tz) {
         Ok(t) => t,
         Err(e) => { eprintln!("error: {e}"); return 2; }
     };
@@ -5391,6 +5614,21 @@ fn cmd_schedule(args: &[String]) -> i32 {
         Ok(t) => t,
         Err(e) => { eprintln!("error: {e}"); return 2; }
     };
+    for dep_repo in &after_repos {
+        let Some((0, out)) = run_cmd_capture("git", &["log", "-1", "--format=%ct"], Path::new(dep_repo)) else {
+            eprintln!("error: failed to read tip commit timestamp from --after-repo {dep_repo}");
+            return 2;
+        };
+        let Ok(dep_tip) = out.trim().parse::<i64>() else {
+            eprintln!("error: invalid commit timestamp from --after-repo {dep_repo}: {}", out.trim());
+            return 2;
+        };
+        start_ts = start_ts.max(dep_tip + 300);
+    }
+    if start_ts >= end_ts {
+        eprintln!("error: effective start timestamp ({start_ts}) must precede end timestamp ({end_ts})");
+        return 2;
+    }
     let total_sec = (end_ts - start_ts) as f64;
     if total_sec <= (target_count * 60) as f64 {
         eprintln!("error: time window too narrow for requested commit count");

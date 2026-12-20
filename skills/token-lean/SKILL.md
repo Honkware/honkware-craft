@@ -16,12 +16,15 @@ Here $P_t^{\text{cached}}$ is the byte-identical prefix served from the KV cache
 |---|---|
 | Never trade turns for bytes | Read needed invariants and verify edits; one retry turn from a blind edit costs more than 10K cached input tokens. |
 | Parallel DAG batching | Issue independent searches, file slices, and checks in one turn. Serialize only when step $k+1$ requires step $k$'s output. |
-| Map -> Rank -> Slice | Run `repo_map.py` once on repos >15 files. On files >250 lines, run `--outline` (or `rg -n`) then `--slice` or `view_file` `StartLine..EndLine`. Never dump lockfiles, `dist/`, minified assets, or raw DOMs. |
+| Map -> Rank -> Slice | Run `repo_map.py` once on repos >15 files. On files >250 lines (`>500` lines mandatory), run `--outline` (or `rg -n`) then `--slice` or `view_file` `StartLine..EndLine`. After reading the same file `>= 3` times in a session, stop re-slicing blindly and pin one `--outline` symbol index. Never dump lockfiles, `dist/`, minified assets, or raw DOMs. |
 | FlowPlan (>=4 files / shared contract) | Run `--impact` + parallel `--slice` reads, lock exact signatures and file ownership in a 5-10 line plan, apply edits in parallel, and do not re-read edited files or re-run `git diff` repeatedly. |
 | Cheapest-first verifier ladder | (1) Fast static/type check (`cargo check -q`, `tsc --noEmit`, `ruff check --quiet`), (2) targeted test (`pytest -q -x <file>`, `cargo test -q <filter>`), (3) full suite once at handoff via `run_filtered.py`. |
 | Subagent context firewall | Delegate exploration to a read-only subagent when expected exploration $E > 12\text{K}$ tokens and remaining parent turns $R \ge 4$, returning `file:Lstart-Lend` citations and verbatim signatures. Keep 1-2 file lookups inline. |
-| Reactive wakeup (zero polling) | Never run `sleep` loops or repeated status polls (`manage_task status`). Use blocking watch commands (`gh run watch`) or stop calling tools so reactive wakeup resumes on completion. |
-| Prefix stability and anti-rot | Keep system text, tool schemas, and early turns immutable. Avoid mid-session model switches or eager unused MCP tools. At ~40-50 turns or task boundaries, write a <=15-line handoff and start fresh. |
+| Reactive wakeup (zero polling) | Never run `sleep` loops or repeated status polls (`manage_task status`, `swarm status`, or `schedule` poll timers). For GitHub Actions, run `timeout 480 gh run watch <id> --exit-status --interval 30` (re-arm once if a deploy exceeds shell timeouts); when fine-grained or app tokens return GraphQL 403 on `gh pr checks`, resolve the run ID via `gh run list --workflow <file> --limit 5 --json databaseId,status,conclusion,headBranch` and inspect with `gh run view <id>`. Otherwise stop calling tools so reactive wakeup resumes on completion. |
+| Prefix stability and anti-rot | Keep system text, tool schemas, and early turns immutable. Load `workflow-defaults` once per session (skip re-reading after compaction if already summarized in context). Avoid mid-session model switches or eager unused MCP tools. At ~40-50 turns, task boundaries, or `>= 2` context compactions, write a `<=15`-line handoff (or a compact 4-block table for multi-PR ops sessions) and start fresh. |
+| Bounded filesystem search | Never run unbounded recursive `rg` or `find` across `$HOME`, `Downloads`, or trees containing `node_modules` or large binaries without `--maxdepth` or ignore globs. |
+| Swarm & parallel-agent cap | Cap active concurrent write workers at `3-4` on strictly disjoint scopes (up to `4-6` read-only specialists only when scopes are strictly orthogonal), pin worker models upfront (no mid-flight model thrash), and kill idle or overlapping workers immediately to converge linearly when the user signals to finish. |
+| Remote / SSH & cloud safety | Pass explicit bounded timeouts on cloud/remote CLI calls; prefer direct non-interactive SSH (`-- CMD`) over long-lived notebook/websocket `exec` channels; batch multi-step remote jobs into one self-contained idempotent detached script with structured JSON and exit-status output; and never stop or unassign pre-existing or unnamed cloud sessions not created by the current run without user confirmation. |
 
 ## Bundled native tools (`0` source tokens read; compiled once to `/tmp`)
 
@@ -53,7 +56,7 @@ Use only for verbose test/build suites (run short commands like `git status` or 
 # Audit large files and 20-turn carry cost (flags SLICE_CANDIDATE >250L, DENSE_BLOB)
 python3 "<SKILL_DIR>/scripts/context_profiler.py" --files "<paths...>" [--top 10] [--turns 20] [--json]
 
-# Audit a JSONL transcript for carry cost, duplicate full reads, sleep polls, and retries
+# Audit a JSONL transcript for carry cost, duplicate full reads, reread_thrash, sleep/orchestrator status polls, model switches, and retries
 python3 "<SKILL_DIR>/scripts/context_profiler.py" --transcript "<session.jsonl>" [--top 10] [--json]
 ```
 
@@ -63,7 +66,7 @@ python3 "<SKILL_DIR>/scripts/context_profiler.py" --transcript "<session.jsonl>"
 |---|---|
 | `pytest` | `pytest -q --tb=short -x <path>` |
 | `vitest` / `jest` | `npx vitest run --reporter=minimal <file>` or `npx jest --silent <file>` |
-| `cargo` | `cargo check -q`, then `cargo test -q -p <crate> <filter>` |
+| `cargo` | `cargo check -q`, `cargo test -q -p <crate> <filter>`, or `run_filtered.py -- cargo test -p <crate> --lib` at handoff |
 | `go` | `go test -run <Regex> ./pkg/...` (skip `-v` unless debugging) |
 | `rg` | `rg -l <pat>` (files only) or `rg -n --max-count 5 <pat>` |
 | `git` | `git diff --stat` then `git diff -U2 -- <file>`; `git log -n 10 --oneline` |

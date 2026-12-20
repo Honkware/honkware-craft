@@ -2503,6 +2503,18 @@ fn is_pure_progress_bar(line: &str) -> bool {
     if t.len() >= 10 && bar_chars == t.len() && (t.contains('[') || t.contains('%')) {
         return true;
     }
+    // Unicode block/bar progress meters (tqdm, rich, pip, hf-xet, uv, cargo, docker)
+    if !is_failure_anchor(t) && !is_summary_line(t) {
+        let bar_unicode = t
+            .chars()
+            .filter(|&c| ('\u{2580}'..='\u{259f}').contains(&c) || c == '\u{2501}' || c == '\u{2578}')
+            .count();
+        if (bar_unicode >= 4 && (t.contains('%') || t.contains('|') || t.contains('/')))
+            || (bar_unicode >= 2 && t.contains('%') && t.contains('|'))
+        {
+            return true;
+        }
+    }
     false
 }
 
@@ -3094,6 +3106,45 @@ fn extract_json_string_after(line: &str, key_pat: &str) -> Option<String> {
     Some(out)
 }
 
+fn extract_all_json_strings_after(line: &str, key_pat: &str) -> Vec<String> {
+    let mut results = Vec::new();
+    let mut offset = 0;
+    while let Some(rel) = line[offset..].find(key_pat) {
+        let start = offset + rel + key_pat.len();
+        if let Some(val) = extract_json_string_after(&line[offset + rel..], key_pat) {
+            let trimmed = val.trim_matches('"').to_string();
+            if !trimmed.is_empty() {
+                results.push(trimmed);
+            }
+        }
+        offset = start;
+    }
+    results
+}
+
+fn count_swarm_action(line: &str, action: &str) -> usize {
+    // Only count action values on lines that actually reference the swarm tool.
+    if !line.contains("\"swarm\"") && !line.contains("swarm(") {
+        return 0;
+    }
+    let mut count = 0usize;
+    let needle_esc = format!("\"\\\"{}\\\"\"", action);
+    let needle_plain = format!("\"{}\"", action);
+    let mut offset = 0;
+    while let Some(rel) = line[offset..].find("\"action\"") {
+        let after_key = &line[offset + rel + "\"action\"".len()..];
+        let trimmed = after_key.trim_start();
+        if let Some(rest) = trimmed.strip_prefix(':') {
+            let v = rest.trim_start();
+            if v.starts_with(&needle_esc) || v.starts_with(&needle_plain) {
+                count += 1;
+            }
+        }
+        offset += rel + "\"action\"".len();
+    }
+    count
+}
+
 fn extract_json_u64_after(line: &str, key_pat: &str) -> Option<u64> {
     let idx = line.find(key_pat)?;
     let rest = line[idx + key_pat.len()..].trim_start().strip_prefix(':')?.trim_start();
@@ -3221,7 +3272,9 @@ struct StepRecord {
     target: String,
     tokens: usize,
     is_read: bool,
+    all_read_targets: Vec<String>,
     is_sleep_poll: bool,
+    model_switches: usize,
     is_error: bool,
 }
 
@@ -3238,6 +3291,8 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
     let mut turn_tokens: Vec<usize> = Vec::new();
     let mut logged_input_tokens: u64 = 0;
     let mut logged_cached_tokens: u64 = 0;
+    let mut logged_cache_write_tokens: u64 = 0;
+    let mut additive_cache_schema = false;
 
     for raw_res in reader.lines() {
         let line = match raw_res {
@@ -3253,11 +3308,19 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
         {
             logged_input_tokens += in_t;
         }
-        if let Some(c_t) = extract_json_u64_after(&line, "\"cache_read_input_tokens\"")
-            .or_else(|| extract_json_u64_after(&line, "\"cached_tokens\"")
-            .or_else(|| extract_json_u64_after(&line, "\"prompt_cache_hit_tokens\"")))
+        if let Some(c_t) = extract_json_u64_after(&line, "\"cache_read_tokens\"")
+            .or_else(|| extract_json_u64_after(&line, "\"cache_read_input_tokens\""))
+        {
+            additive_cache_schema = true;
+            logged_cached_tokens += c_t;
+        } else if let Some(c_t) = extract_json_u64_after(&line, "\"cached_tokens\"")
+            .or_else(|| extract_json_u64_after(&line, "\"prompt_cache_hit_tokens\""))
         {
             logged_cached_tokens += c_t;
+        }
+        if let Some(cw_t) = extract_json_u64_after(&line, "\"cache_creation_input_tokens\"") {
+            additive_cache_schema = true;
+            logged_cache_write_tokens += cw_t;
         }
 
         let tool_name = extract_json_string_after(&line, "\"toolName\"")
@@ -3274,20 +3337,55 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
             });
 
         let file_target = extract_json_string_after(&line, "\"AbsolutePath\"")
+            .or_else(|| extract_json_string_after(&line, "\"Path\""))
             .or_else(|| extract_json_string_after(&line, "\"file_path\""))
             .or_else(|| extract_json_string_after(&line, "\"TargetFile\""))
-            .or_else(|| extract_json_string_after(&line, "\"path\""));
+            .or_else(|| extract_json_string_after(&line, "\"path\""))
+            .map(|s| s.trim_matches('"').to_string());
 
         let cmd_target = extract_json_string_after(&line, "\"CommandLine\"")
             .or_else(|| extract_json_string_after(&line, "\"command\""))
-            .or_else(|| extract_json_string_after(&line, "\"cmd\""));
+            .or_else(|| extract_json_string_after(&line, "\"cmd\""))
+            .map(|s| s.trim_matches('"').to_string());
 
         let has_range = line.contains("\"StartLine\"") || line.contains("\"offset\"") || line.contains("\"limit\"");
         let low_tool = tool_name.to_ascii_lowercase();
-        let is_read_tool = matches!(
+        let has_edit_tool = line.contains("replace_file")
+            || line.contains("write_to_file")
+            || line.contains("edit_file");
+        let has_read_call_name = matches!(
             low_tool.as_str(),
             "view_file" | "read" | "read_file" | "open_file" | "cat"
-        ) || (file_target.is_some() && (line.contains("\"AbsolutePath\"") || line.contains("\"file_path\"")) && !line.contains("replace_file") && !line.contains("write_to_file"));
+        ) || line.contains("\"read_file\"") || line.contains("\"view_file\"");
+        let is_read_tool = has_read_call_name
+            || (file_target.is_some()
+                && (line.contains("\"AbsolutePath\"") || line.contains("\"file_path\""))
+                && !has_edit_tool);
+
+        // Extract read targets only from read-specific parameter keys (never TargetFile)
+        // to avoid counting edit/write targets on mixed-tool turns as file reads.
+        let mut all_read_targets: Vec<String> = Vec::new();
+        if is_read_tool {
+            let read_keys: &[&str] = if has_edit_tool {
+                &["\"AbsolutePath\"", "\"Path\"", "\"file_path\""]
+            } else {
+                &["\"AbsolutePath\"", "\"Path\"", "\"file_path\"", "\"path\""]
+            };
+            for key in read_keys {
+                for p in extract_all_json_strings_after(&line, key) {
+                    if !all_read_targets.contains(&p) {
+                        all_read_targets.push(p);
+                    }
+                }
+            }
+            if all_read_targets.is_empty() && !has_edit_tool {
+                if let Some(ref ft) = file_target {
+                    if !ft.is_empty() {
+                        all_read_targets.push(ft.clone());
+                    }
+                }
+            }
+        }
 
         let mut is_sleep = false;
         if let Some(ref c) = cmd_target {
@@ -3299,6 +3397,13 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
         if low_tool == "manage_task" && line.contains("\"status\"") {
             is_sleep = true;
         }
+        if count_swarm_action(&line, "status") > 0 {
+            is_sleep = true;
+        }
+        if low_tool == "schedule" || line.contains("\"name\":\"schedule\"") || line.contains("\"name\": \"schedule\"") {
+            is_sleep = true;
+        }
+        let model_switches = count_swarm_action(&line, "model");
 
         let is_err = line.contains("exited with code ") && !line.contains("exited with code 0")
             || line.contains("\"is_error\":true")
@@ -3318,7 +3423,9 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
             target: target_desc,
             tokens: est_tok,
             is_read: is_read_tool && file_target.is_some() && !has_range,
+            all_read_targets,
             is_sleep_poll: is_sleep,
+            model_switches,
             is_error: is_err,
         });
     }
@@ -3338,9 +3445,13 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
     }
 
     let mut read_map: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    let mut reread_map: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
     for st in &steps {
         if st.is_read && !st.target.is_empty() {
             read_map.entry(st.target.clone()).or_default().push((st.turn, st.tokens));
+        }
+        for p in &st.all_read_targets {
+            reread_map.entry(p.clone()).or_default().push((st.turn, st.tokens));
         }
     }
 
@@ -3359,7 +3470,21 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
     }
     duplicate_reads.sort_by(|a, b| b.3.cmp(&a.3));
 
+    let mut reread_thrash: Vec<(String, usize, usize, usize)> = Vec::new();
+    for (path_k, occurrences) in &reread_map {
+        if occurrences.len() >= 4 {
+            let raw_dup: usize = occurrences[1..].iter().map(|&(_, tok)| tok).sum();
+            let carry_dup: usize = occurrences[1..]
+                .iter()
+                .map(|&(t, tok)| tok * (total_turns - t + 1))
+                .sum();
+            reread_thrash.push((path_k.clone(), occurrences.len(), raw_dup, carry_dup));
+        }
+    }
+    reread_thrash.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.3.cmp(&a.3)));
+
     let sleep_turns: Vec<usize> = steps.iter().filter(|s| s.is_sleep_poll).map(|s| s.turn).collect();
+    let total_model_switches: usize = steps.iter().map(|s| s.model_switches).sum();
     let mut retry_streaks = 0usize;
     let mut prev_err = false;
     for st in &steps {
@@ -3400,17 +3525,26 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
         }
     }
 
+    let total_prompt_tokens = if additive_cache_schema || logged_cached_tokens > logged_input_tokens {
+        logged_input_tokens
+            .saturating_add(logged_cached_tokens)
+            .saturating_add(logged_cache_write_tokens)
+    } else {
+        logged_input_tokens
+    };
+
     if as_json {
-        let cache_ratio = if logged_input_tokens > 0 {
-            (logged_cached_tokens as f64) / (logged_input_tokens as f64)
+        let cache_ratio = if total_prompt_tokens > 0 {
+            (logged_cached_tokens as f64) / (total_prompt_tokens as f64)
         } else {
             0.0
         };
         let mut out = String::new();
         let _ = write!(
             out,
-            "{{\"turns\":{total_turns},\"unique_tokens\":{unique_tokens},\"quadratic_carry_tokens\":{quadratic_billed},\"recoverable_carry_tokens\":{recoverable_carry},\"duplicate_file_count\":{},\"sleep_poll_count\":{},\"sequential_unbatched_reads\":{sequential_read_runs},\"retry_streaks\":{retry_streaks},\"logged_cache_hit_ratio\":{cache_ratio:.4},\"duplicate_reads\":[",
+            "{{\"turns\":{total_turns},\"unique_tokens\":{unique_tokens},\"quadratic_carry_tokens\":{quadratic_billed},\"recoverable_carry_tokens\":{recoverable_carry},\"duplicate_file_count\":{},\"reread_thrash_count\":{},\"sleep_poll_count\":{},\"model_switches\":{total_model_switches},\"sequential_unbatched_reads\":{sequential_read_runs},\"retry_streaks\":{retry_streaks},\"logged_cache_hit_ratio\":{cache_ratio:.4},\"duplicate_reads\":[",
             duplicate_reads.len(),
+            reread_thrash.len(),
             sleep_turns.len()
         );
         for (i, (p, cnt, raw_w, car_w)) in duplicate_reads.iter().take(top_n).enumerate() {
@@ -3431,20 +3565,38 @@ fn profile_transcript_mode(path_str: &str, top_n: usize, as_json: bool) -> i32 {
     emit_line(&format!(
         "# transcript_profile: {path_str} ({total_turns} records | ~{unique_tokens} unique tok | ~{quadratic_billed} cumulative carry tok)"
     ));
-    if logged_input_tokens > 0 {
-        let pct = (logged_cached_tokens * 100) / logged_input_tokens;
-        emit_line(&format!(
-            "  logged_usage: input={logged_input_tokens} tok, cached={logged_cached_tokens} tok ({pct}% prefix hit)"
-        ));
+    if total_prompt_tokens > 0 {
+        let pct = (logged_cached_tokens * 100) / total_prompt_tokens;
+        if additive_cache_schema {
+            emit_line(&format!(
+                "  logged_usage: uncached_in={logged_input_tokens} tok, cached={logged_cached_tokens} tok ({pct}% prefix hit)"
+            ));
+        } else {
+            emit_line(&format!(
+                "  logged_usage: input={logged_input_tokens} tok, cached={logged_cached_tokens} tok ({pct}% prefix hit)"
+            ));
+        }
     }
+    let switch_note = if total_model_switches > 0 {
+        format!(" | {total_model_switches} model switches")
+    } else {
+        String::new()
+    };
     emit_line(&format!(
-        "  diagnostics: {} duplicate full reads | {} sleep/status polls | {sequential_read_runs} unbatched sequential reads | {retry_streaks} consecutive error retries",
+        "  diagnostics: {} duplicate full reads | {} reread thrash files | {} sleep/status polls{switch_note} | {sequential_read_runs} unbatched sequential reads | {retry_streaks} consecutive error retries",
         duplicate_reads.len(),
+        reread_thrash.len(),
         sleep_turns.len()
     ));
     if !duplicate_reads.is_empty() {
         emit_line("  duplicate_file_reads (ranked by cumulative carry waste):");
         for (p, cnt, raw_w, car_w) in duplicate_reads.iter().take(top_n) {
+            emit_line(&format!("    x{cnt} reads | ~{raw_w} raw tok (~{car_w} carry tok) | {p}"));
+        }
+    }
+    if !reread_thrash.is_empty() {
+        emit_line("  reread_thrash (>=4 reads of same file; use --outline once):");
+        for (p, cnt, raw_w, car_w) in reread_thrash.iter().take(top_n) {
             emit_line(&format!("    x{cnt} reads | ~{raw_w} raw tok (~{car_w} carry tok) | {p}"));
         }
     }

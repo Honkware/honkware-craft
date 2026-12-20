@@ -10,7 +10,13 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        tomllib = None  # type: ignore[assignment]
 from pathlib import Path
 
 SKIP_DIRS = {
@@ -761,6 +767,8 @@ def collect_search_dirs(root: Path) -> list[Path]:
 
 
 def parse_toml_safe(path: Path) -> dict[str, object]:
+    if tomllib is None:
+        return {}
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
