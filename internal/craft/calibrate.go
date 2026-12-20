@@ -105,7 +105,7 @@ func probeCodeStyle(root string, maxFiles int) codeStyleStats {
 		ext string
 	}
 	var files []fpath
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error { // best-effort: non-fatal walk/scan
 		if err != nil {
 			return nil
 		}

@@ -242,7 +242,7 @@ func iterUIFiles(target string) []string {
 		return []string{target}
 	}
 	var found []string
-	_ = filepath.WalkDir(target, func(p string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(target, func(p string, d os.DirEntry, err error) error { // best-effort: non-fatal walk/scan
 		if err != nil {
 			return nil
 		}
@@ -952,7 +952,7 @@ func runHeadlessURLCheck(rawURL, widthsCSV, screenshotsDir string, waitMS int) (
 			sCtx, sCancel := context.WithTimeout(context.Background(), timeout)
 			sCmd := exec.CommandContext(sCtx, chromeBin, "--headless=new", "--disable-gpu", "--no-sandbox",
 				fmt.Sprintf("--window-size=%d,900", w), "--screenshot="+shotPath, rawURL)
-			_ = sCmd.Run()
+			_ = sCmd.Run() // best-effort: non-fatal walk/scan
 			sCancel()
 		}
 	}

@@ -1507,7 +1507,7 @@ func AuditDependencies(target string) DepAuditResult {
 
 func collectAuditManifests(root string) []string {
 	var found []string
-	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error { // best-effort: non-fatal walk/scan
 		if err != nil {
 			return nil
 		}

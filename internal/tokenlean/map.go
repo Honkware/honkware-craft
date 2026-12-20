@@ -835,7 +835,7 @@ type discoveredFile struct {
 
 func discoverSourceFiles(root string) []discoveredFile {
 	var files []discoveredFile
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error { // best-effort: non-fatal walk/scan
 		if err != nil {
 			return nil
 		}

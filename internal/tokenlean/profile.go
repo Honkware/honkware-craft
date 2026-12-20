@@ -74,7 +74,7 @@ func collectProfileTargets(inputs []string) []string {
 			add(inp)
 			continue
 		}
-		_ = filepath.WalkDir(inp, func(path string, d fs.DirEntry, err error) error {
+		_ = filepath.WalkDir(inp, func(path string, d fs.DirEntry, err error) error { // best-effort: non-fatal walk/scan
 			if err != nil {
 				return nil
 			}
